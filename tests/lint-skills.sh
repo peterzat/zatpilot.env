@@ -233,14 +233,14 @@ has "${HOOK}" '"\$\{MARKER_BIN\}" uncommitted' "hook: refuses reviewed changes t
 has bin/codereview-marker '^  uncommitted\)' "codereview-marker: uncommitted subcommand arm"
 has "${HOOK}" "without --push" "hook: refuses gh repo create --push"
 PF_LINE=$(line_of "${HOOK}" '^if ! push_is_alone_and_first')
-TAG_LINE=$(line_of "${HOOK}" '^if is_tag_only_push')
 REPO_LINE=$(line_of "${HOOK}" '^git rev-parse --show-toplevel')
-if [[ -n "${PF_LINE}" && -n "${TAG_LINE}" && -n "${REPO_LINE}" \
-      && "${PF_LINE}" -lt "${TAG_LINE}" && "${PF_LINE}" -lt "${REPO_LINE}" ]]; then
-  pass "hook: push-first check precedes the tag-only and not-a-repo exits"
+if [[ -n "${PF_LINE}" && -n "${REPO_LINE}" && "${PF_LINE}" -lt "${REPO_LINE}" ]]; then
+  pass "hook: push-first check precedes the not-a-repo exit"
 else
-  fail "hook: push-first check must precede the tag-only and not-a-repo exits (pf@${PF_LINE:-none} tag@${TAG_LINE:-none} repo@${REPO_LINE:-none})"
+  fail "hook: push-first check must precede the not-a-repo exit (pf@${PF_LINE:-none} repo@${REPO_LINE:-none})"
 fi
+# A tag push sends the commits its tag reaches, so there is no tag-only skip.
+hasnt "${HOOK}" 'tag_only|tag-only' "hook: no tag-only skip"
 has "${CR_AGENT}" "tests did" "codereview agent: marker requires stable tests"
 has "${CR_AGENT}" 'do not prefix with `bin/`' "codereview agent: marker script called bare"
 hasnt "${CR_AGENT}" 'bin/codereview-marker' "codereview agent: no path-prefixed marker calls"

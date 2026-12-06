@@ -231,7 +231,8 @@ Mechanics:
   changes are still uncommitted (the codefix agent leaves its fixes that way)
   is denied with the file list. Commit them and retry; the marker stays valid.
 - No match: the push is denied with an instruction to run `/codereview` now.
-  Tag-only pushes and repos with nothing to review pass through.
+  Repos with nothing to review pass through. A tag push gets no skip: a tag
+  can point at commits no remote has, and pushing it sends them.
 - A push runs as its own command. The hook sees the repo only as a command
   starts, so in `git add . && git commit -m init && git push` it would judge a
   tree whose files are not committed yet. Such a command is denied with an

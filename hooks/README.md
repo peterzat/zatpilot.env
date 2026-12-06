@@ -70,7 +70,6 @@ failure.
 | `gh repo create ... --push` | deny JSON; reason says to create without `--push`, then push |
 | Command is not a git push | abstain |
 | A statement before the push, or a second push in the command | deny JSON; reason says to run the push on its own; skip marker left in place |
-| Tag-only push | abstain (no code content to review) |
 | Not inside a git repository | abstain (not our concern) |
 | Skip marker present | allow JSON; marker consumed |
 | Empty diff vs base, but tracked files differ from HEAD (uncommitted edits undo commits) | deny JSON listing the files; reason says to commit or stash them |
@@ -92,8 +91,8 @@ so in a new repo the diff reads as nothing to review and the commit exists by
 the time the push runs. The same holds for a merge, an edit plus
 `git commit -a`, a cd into another repo, or a `git init`. Full-line comments
 are not statements, and statements after the push cannot change what it
-sends, so both are fine. The push-first check runs before the tag-only and
-not-a-repo exits so neither can carry an earlier statement past it. The cost:
+sends, so both are fine. The push-first check runs before the not-a-repo exit
+so it cannot carry an earlier statement past it. The cost:
 the tokenizer strips quotes, so a command that only mentions a push after a
 separator in quoted text (`git commit -m "fix; git push later"`) is refused
 rather than reviewed. The reason says to move such text into a file.

@@ -29,7 +29,6 @@ set -euo pipefail
 #   a statement before the push, or a
 #     second push in the same command       -> deny JSON (run it on its own);
 #                                              skip marker left in place
-#   tag-only push                           -> abstain (no code content)
 #   not inside a git repository             -> abstain (not our concern)
 #   skip marker present                     -> allow JSON, marker consumed
 #   empty diff, but tracked files differ
@@ -83,7 +82,7 @@ set -euo pipefail
 
 # Promote shell statement separators, control operators, and grouping parens
 # (newline, ; && || | & and "(" ")") to standalone, whitespace-delimited
-# tokens. Single-sourced so is_git_push and is_tag_only_push tokenize
+# tokens. Single-sourced so every check below tokenizes
 # identically. Each operator CHARACTER is padded, so "&&" becomes "& &" and
 # "||" becomes "| |"; that is harmless because the command-position checks
 # accept the single-character operators too. A newline is a statement
@@ -308,86 +307,6 @@ _gh_repo_create_push_in_form() {
   return 1
 }
 
-# Detect tag-only pushes. Tag pushes carry no code content to review, so we
-# skip the gate for them. This is CONSERVATIVE by construction: a false
-# positive here SKIPS the gate (the opposite polarity from is_git_push, where
-# a false positive only costs a needless review), so we return success only
-# when EVERY git-push invocation in the command pushes tags and nothing else.
-# A push that also names a branch refspec, a bare `git push` to the default
-# branch, or any non-tag push in a compound makes the whole command
-# reviewable. Crucially, each push is judged ONLY by its own argument list
-# (the tokens between its "push" subcommand and the next shell operator), so a
-# stray version-like token elsewhere in the command (a commit message such as
-# `-m v2-prep`, an `echo "deployed v1.0"`, an unrelated `cat v1.txt`) no
-# longer skips review. Shares the push-detection walk with is_git_push via
-# _push_subcommand_indices. Tag-only only if every form that detects a push
-# says so.
-is_tag_only_push() {
-  local _NORM_MODE seen=0
-  for _NORM_MODE in ${_FORMS}; do
-    [[ -n "$(_push_subcommand_indices "$1")" ]] || continue
-    seen=1
-    _tag_only_in_form "$1" || return 1
-  done
-  (( seen == 1 ))
-}
-
-_tag_only_in_form() {
-  local cmd="$1"
-  local -a toks
-  # shellcheck disable=SC2206
-  read -ra toks <<< "$(_normalize_ops "${cmd}")"
-  local n=${#toks[@]}
-  local -a pushidx
-  # shellcheck disable=SC2207
-  pushidx=($(_push_subcommand_indices "${cmd}"))
-  # Reached only after is_git_push succeeds, but be defensive: if no push is
-  # recognized, treat it as not tag-only (gate). toks and the indices come
-  # from the same _normalize_ops output, so the indices align with toks.
-  if (( ${#pushidx[@]} == 0 )); then return 1; fi
-  local pj
-  for pj in "${pushidx[@]}"; do
-    # Inspect ONLY this push's own arguments: the tokens after its "push"
-    # token (index pj) up to the next shell operator (or end). positionals[0]
-    # is the remote (name or URL); the rest are refspecs. Options are ignored;
-    # an option that takes a separate value at worst leaves a stray positional,
-    # which only over-gates (a needless review) and can never cause a bypass.
-    local k=$((pj + 1)) has_tags=0
-    local -a positionals=()
-    while (( k < n )); do
-      case "${toks[k]}" in
-        "&&"|"||"|";"|"|"|"&"|"("|"{"|"!"|")"|"}") break;;
-        --tags) has_tags=1;;
-        --*|-*) ;;
-        *) positionals+=("${toks[k]}");;
-      esac
-      k=$((k + 1))
-    done
-    local tag_only_here=0
-    if (( ${#positionals[@]} >= 2 )); then
-      # Explicit refspecs present: tag-only iff every refspec looks like a
-      # tag: a whole-token version (v1, v1.2, v2.0.0) or refs/tags/. The
-      # version pattern is anchored to the entire refspec so a version-like
-      # BRANCH name (v2feature) still gates; over-gating an oddly named tag
-      # only costs a needless review, a skipped branch push is a bypass.
-      tag_only_here=1
-      local r
-      for r in "${positionals[@]:1}"; do
-        if [[ ! "${r}" =~ ^v[0-9]+(\.[0-9]+)*$ ]] && [[ ! "${r}" =~ ^refs/tags/ ]]; then
-          tag_only_here=0; break
-        fi
-      done
-    else
-      # No explicit refspec (`git push`, `git push origin`, `git push --tags`,
-      # `git push --tags origin`): tag-only only if --tags was given;
-      # otherwise this pushes the current branch and must be reviewed.
-      tag_only_here=${has_tags}
-    fi
-    if (( tag_only_here == 0 )); then return 1; fi
-  done
-  return 0
-}
-
 # --- decision emitters ---
 
 emit_allow() {
@@ -462,17 +381,12 @@ if ! is_git_push "${INVOKED_CMD}"; then
   exit 0
 fi
 
-# This comes before every exit that lets a push through (tag-only, not a
-# repo, skip marker, nothing to review), so none of them can carry an earlier
-# statement past it. A refused command leaves the skip marker in place for
+# This comes before every exit that lets a push through (not a repo, skip
+# marker, nothing to review), so none of them can carry an earlier statement
+# past it. A refused command leaves the skip marker in place for
 # the separate retry.
 if ! push_is_alone_and_first "${INVOKED_CMD}"; then
   emit_deny "Run this push as its own command. The gate checks the repo as it stands when a command starts, so it cannot vouch for anything an earlier statement in the same command does (a commit, a git init, a cd), and it judges one push per command. Run the other statements first, then run the push in a separate call with nothing before it; any /codereview it needs is checked then. If the command only mentions a push inside quoted text, such as a commit message, move that text to a file and pass the file (git commit -F <file>)."
-  exit 0
-fi
-
-# Tag-only pushes carry no code changes; skip the gate.
-if is_tag_only_push "${INVOKED_CMD}"; then
   exit 0
 fi
 

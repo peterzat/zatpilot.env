@@ -7,7 +7,7 @@ set -uo pipefail
 #   - is_git_push detection across many command forms (the bug that motivated
 #     this suite: `git -C <dir> push` and other prefix variants silently
 #     bypassed the gate)
-#   - is_tag_only_push detection, scoped to each push's own refspecs
+#   - Tag pushes, which are gated like any push
 #   - The Copilot hook decision contract: deny/allow JSON on stdout, silent
 #     abstain for non-push commands, exit 2 only for infrastructure failure
 #   - Wire-format handling: toolName filter, toolArgs as JSON string or
@@ -294,17 +294,30 @@ teardown_test_repo
 
 # ============================================================
 echo ""
-echo "==> Dispatch: tag-only pushes abstain (no code content)"
+echo "==> Dispatch: a tag push is gated like any push"
 # ============================================================
+#
+# A tag can point at commits no remote has, and pushing the tag sends them,
+# so a tag push gets no skip. With nothing to review it passes like any push.
 
 setup_test_repo
 echo "modified" > "${TEST_REPO}/file.txt"
-expect "${TEST_REPO}" "git push --tags" abstain 0 "tag-push --tags: abstain"
+expect "${TEST_REPO}" "git push --tags" deny 0 "tag push --tags with an unreviewed diff: denied"
+teardown_test_repo
+
+# The reproduced hole: a tag on an unpushed, unreviewed commit skipped the
+# gate while the push sent the commit.
+setup_test_repo
+echo "unreviewed" > "${TEST_REPO}/file.txt"
+git -C "${TEST_REPO}" commit -q -am "unreviewed change"
+git -C "${TEST_REPO}" tag v1.2
+expect "${TEST_REPO}" "git push origin v1.2" deny 0 "tag on an unpushed commit: denied (skipped the gate before)"
+(cd "${TEST_REPO}" && codereview-marker hash) > "${TEST_MARKER}"
+expect "${TEST_REPO}" "git push origin v1.2" allow 0 "tag on a reviewed, committed commit: allowed"
 teardown_test_repo
 
 setup_test_repo
-echo "modified" > "${TEST_REPO}/file.txt"
-expect "${TEST_REPO}" "git push origin v1.2" abstain 0 "tag-push origin v1.2: abstain"
+expect "${TEST_REPO}" "git push --tags" abstain 0 "tag push with nothing to review: passes"
 teardown_test_repo
 
 # ============================================================
@@ -399,14 +412,13 @@ done
 
 # ============================================================
 echo ""
-echo "==> Regression: tag-only detection is scoped to the push's own refspecs"
+echo "==> Regression: version-like tokens never skip the gate"
 # ============================================================
 #
-# A tag-only detector that scans EVERY token in the command lets a stray
-# version-like token anywhere (a commit message, an echo, an unrelated file)
-# make a real code push look tag-only and SKIP the gate entirely. Each of
-# these is a genuine code push and MUST be denied despite the stray token
-# or the --tags flag.
+# An earlier tag-only skip let a stray version-like token (a commit message,
+# an echo, an unrelated file) or a version-like branch name make a code push
+# look tag-only. The skip is gone; these stay as a guard that each is denied
+# with an unreviewed diff.
 tagfp_cmds=(
   'git push origin main && echo "deployed v1.0"'
   'git commit -m v2-prep && git push origin main'
@@ -427,19 +439,15 @@ for cmd in "${tagfp_cmds[@]}"; do
   if [[ "${HOOK_EC}" -eq 0 && "$(decision_of)" == "deny" ]]; then
     pass "code push with stray tag-like token gated: $(printf '%q' "${cmd}")"
   else
-    fail "code push wrongly skipped as tag-only: $(printf '%q' "${cmd}") (got $(decision_of)/exit ${HOOK_EC})"
+    fail "code push not gated: $(printf '%q' "${cmd}") (got $(decision_of)/exit ${HOOK_EC})"
   fi
   teardown_test_repo
 done
 
 # ============================================================
 echo ""
-echo "==> Genuine tag-only pushes still skip the gate (no over-gating)"
+echo "==> Every tag-push spelling is gated while a diff is unreviewed"
 # ============================================================
-#
-# The conservative detector must not over-gate the common tag-push forms.
-# These carry no reviewable code, so they abstain even with an uncommitted
-# diff and no marker present.
 tagok_cmds=(
   'git push --tags'
   'git push --tags origin'
@@ -450,7 +458,7 @@ tagok_cmds=(
 for cmd in "${tagok_cmds[@]}"; do
   setup_test_repo
   echo "modified" > "${TEST_REPO}/file.txt"
-  expect "${TEST_REPO}" "${cmd}" abstain 0 "genuine tag-only push skips gate: $(printf '%q' "${cmd}")"
+  expect "${TEST_REPO}" "${cmd}" deny 0 "tag push with an unreviewed diff: denied: $(printf '%q' "${cmd}")"
   teardown_test_repo
 done
 

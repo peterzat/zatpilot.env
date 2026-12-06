@@ -32,6 +32,8 @@ set -euo pipefail
 #   tag-only push                           -> abstain (no code content)
 #   not inside a git repository             -> abstain (not our concern)
 #   skip marker present                     -> allow JSON, marker consumed
+#   empty diff, but tracked files differ
+#     from HEAD (edits undo commits)        -> deny JSON listing the files
 #   nothing to review (empty diff)          -> abstain, note on stderr
 #   marker matches, reviewed changes
 #     not committed                         -> deny JSON listing the files
@@ -100,6 +102,14 @@ _normalize_ops() {
   norm="${norm//&/ & }"
   norm="${norm//(/ ( }"
   norm="${norm//)/ ) }"
+  # Line continuation: POSIX shells join backslash-newline, PowerShell joins
+  # backtick-newline, and each is an ordinary character to the other shell
+  # (`cd .\dir\` is a plain Windows path). The caller picks the form through
+  # _NORM_MODE (raw: no join; bs; bt; default bs) and judges every form.
+  case "${_NORM_MODE:-bs}" in
+    bs) norm="${norm//\\$nl/ }" ;;
+    bt) norm="${norm//\`$nl/ }" ;;
+  esac
   norm="${norm//$nl/ ; }"
   norm="${norm//\"/ }"
   norm="${norm//\'/ }"
@@ -158,6 +168,17 @@ _stmt_start() {
   printf '%s\n' "$((p + 1))"
 }
 
+# True when a token names git: bare, by POSIX or Windows path, or with an
+# .exe suffix, in any letter case (Windows file names ignore case).
+_is_git_token() {
+  local b="${1##*/}"
+  b="${b##*\\}"
+  case "${b}" in
+    [gG][iI][tT]|[gG][iI][tT].[eE][xX][eE]) return 0 ;;
+  esac
+  return 1
+}
+
 # Print, one per line, "<statement-start> <push-token-index>" for each genuine
 # command-position git-push invocation; empty output means no push. This is
 # the single source of the push-detection walk: every check below consumes
@@ -167,7 +188,7 @@ _push_invocations() {
   _tokenize "$1"
   local n=${#_T[@]} i=0 j start
   while (( i < n )); do
-    if [[ "${_T[i]}" == "git" ]] && start=$(_stmt_start "${i}"); then
+    if _is_git_token "${_T[i]}" && start=$(_stmt_start "${i}"); then
       # Skip git-level options to reach the subcommand. The listed options
       # take a separate-space argument (consume two tokens); any other
       # -short/--long is a boolean flag or inline --key=value (one token).
@@ -195,8 +216,16 @@ _push_subcommand_indices() {
   _push_invocations "$1" | sed -n 's/^[0-9]* //p'
 }
 
+# The normalized forms every check judges (see _normalize_ops); each check
+# keeps the strictest result across them.
+_FORMS="raw bs bt"
+
+# A push in any form counts.
 is_git_push() {
-  if [[ -n "$(_push_subcommand_indices "$1")" ]]; then return 0; fi
+  local _NORM_MODE
+  for _NORM_MODE in ${_FORMS}; do
+    if [[ -n "$(_push_subcommand_indices "$1")" ]]; then return 0; fi
+  done
   return 1
 }
 
@@ -214,8 +243,18 @@ _strip_comment_lines() {
 # invisible to it: a commit of untracked files, a merge, an edit plus
 # `git commit -a`, a cd into another repo, or a git init. So a push must be
 # the command's first statement and its only push. Statements after it
-# cannot change what it sends.
+# cannot change what it sends. Every form that detects a push must pass; a
+# form that detects none is ignored.
 push_is_alone_and_first() {
+  local _NORM_MODE
+  for _NORM_MODE in ${_FORMS}; do
+    [[ -n "$(_push_invocations "$1")" ]] || continue
+    _alone_and_first_in_form "$1" || return 1
+  done
+  return 0
+}
+
+_alone_and_first_in_form() {
   local cmd inv count=0 first="" s _p
   cmd=$(_strip_comment_lines "$1")
   inv=$(_push_invocations "${cmd}")
@@ -239,8 +278,17 @@ push_is_alone_and_first() {
 
 # `gh repo create --push` pushes with no git token for the walk to see. It is
 # refused outright: creating the repo without --push and then pushing in a
-# command of its own routes the push through the gate.
+# command of its own routes the push through the gate. Detected in any form
+# counts.
 is_gh_repo_create_push() {
+  local _NORM_MODE
+  for _NORM_MODE in ${_FORMS}; do
+    if _gh_repo_create_push_in_form "$1"; then return 0; fi
+  done
+  return 1
+}
+
+_gh_repo_create_push_in_form() {
   _tokenize "$1"
   local n=${#_T[@]} i=0 k
   while (( i + 2 < n )); do
@@ -272,8 +320,19 @@ is_gh_repo_create_push() {
 # stray version-like token elsewhere in the command (a commit message such as
 # `-m v2-prep`, an `echo "deployed v1.0"`, an unrelated `cat v1.txt`) no
 # longer skips review. Shares the push-detection walk with is_git_push via
-# _push_subcommand_indices.
+# _push_subcommand_indices. Tag-only only if every form that detects a push
+# says so.
 is_tag_only_push() {
+  local _NORM_MODE seen=0
+  for _NORM_MODE in ${_FORMS}; do
+    [[ -n "$(_push_subcommand_indices "$1")" ]] || continue
+    seen=1
+    _tag_only_in_form "$1" || return 1
+  done
+  (( seen == 1 ))
+}
+
+_tag_only_in_form() {
   local cmd="$1"
   local -a toks
   # shellcheck disable=SC2206
@@ -337,6 +396,19 @@ emit_allow() {
 
 emit_deny() {
   jq -n --arg r "$1" '{permissionDecision: "deny", permissionDecisionReason: $r}'
+}
+
+# Join the first 20 lines of a file list with ", " and say how many more
+# there are. sed reads all of its input, so a long list cannot SIGPIPE the
+# printf under pipefail (head exits early, which ended the hook with 141).
+_file_list() {
+  local files total
+  files=$(printf '%s\n' "$1" | sed -n '1,20p' | paste -sd ',' - | sed 's/,/, /g')
+  total=$(printf '%s\n' "$1" | wc -l | tr -d ' ')
+  if (( total > 20 )); then
+    files="${files} (and $((total - 20)) more; run codereview-marker uncommitted for the full list)"
+  fi
+  printf '%s' "${files}"
 }
 
 # --- main ---
@@ -460,6 +532,19 @@ fi
 HASH_EC=0
 DIFF_HASH=$("${MARKER_BIN}" hash) || HASH_EC=$?
 if [[ "${HASH_EC}" -eq 2 ]]; then
+  # The hash compares the base with the working tree, but a push sends
+  # commits. Uncommitted edits that undo a commit hide it, so refuse while
+  # tracked files differ from HEAD. Fail closed if the check itself fails.
+  if ! UNCOMMITTED=$("${MARKER_BIN}" uncommitted 2>/dev/null); then
+    echo "Pre-push gate: codereview-marker uncommitted failed." >&2
+    echo "Refusing to push. Investigate, then retry." >&2
+    exit 2
+  fi
+  if [[ -n "${UNCOMMITTED}" ]]; then
+    FILES=$(_file_list "${UNCOMMITTED}")
+    emit_deny "The working tree matches the push base, but the commits this push would send do not: uncommitted changes to these files undo them: ${FILES}. Commit or stash these changes, then retry the push."
+    exit 0
+  fi
   echo "Pre-push gate: nothing to review. Allowed." >&2
   exit 0
 fi
@@ -484,7 +569,7 @@ if [[ -f "${MARKER}" ]]; then
       exit 2
     fi
     if [[ -n "${UNCOMMITTED}" ]]; then
-      FILES=$(printf '%s\n' "${UNCOMMITTED}" | head -20 | paste -sd ',' - | sed 's/,/, /g')
+      FILES=$(_file_list "${UNCOMMITTED}")
       emit_deny "/codereview passed for this diff, but these reviewed changes are not committed, so the push would send the commits without them: ${FILES}. Commit them, then retry the push; the review covers them, so the marker stays valid. If they should not ship, stash them and run /codereview again."
       exit 0
     fi

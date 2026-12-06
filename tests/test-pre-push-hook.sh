@@ -751,6 +751,46 @@ expect "${TEST_REPO}" "git push" allow 0 "untracked file present: allowed (neith
 rm -f "${TEST_REPO}/notes.txt"
 teardown_test_repo
 
+# A long uncommitted list must still produce the deny: `head` closing the
+# pipe early used to SIGPIPE the printf and end the hook with exit 141.
+setup_test_repo
+mkdir -p "${TEST_REPO}/many"
+LONG_DIR="many/$(printf 'd%.0s' $(seq 1 120))"
+mkdir -p "${TEST_REPO}/${LONG_DIR}"
+for i in $(seq 1 700); do echo "a" > "${TEST_REPO}/${LONG_DIR}/f${i}.txt"; done
+git -C "${TEST_REPO}" add -A
+git -C "${TEST_REPO}" commit -q -m "many files"
+for i in $(seq 1 700); do echo "b" > "${TEST_REPO}/${LONG_DIR}/f${i}.txt"; done
+(cd "${TEST_REPO}" && codereview-marker hash) > "${TEST_MARKER}"
+run_hook_raw "${TEST_REPO}" "$(payload_for "git push")"
+if [[ "${HOOK_EC}" -eq 0 && "$(decision_of)" == "deny" && "$(reason_of)" == *"not committed"* ]]; then
+  pass "marker match, over 64 KB of uncommitted names: denied as not committed"
+else
+  fail "marker match, long uncommitted list: expected not-committed deny/exit 0, got $(decision_of)/exit ${HOOK_EC}"
+fi
+if [[ "$(reason_of)" == *"(and 680 more; run codereview-marker uncommitted for the full list)"* ]]; then
+  pass "marker match, long uncommitted list: reason says how many more"
+else
+  fail "marker match, long uncommitted list: missing 'and 680 more' suffix: $(reason_of | tail -c 200)"
+fi
+teardown_test_repo
+
+# The nothing-to-review exit must not pass commits that uncommitted edits
+# undo: the working tree matches the base, the push still sends the commit.
+setup_test_repo
+echo "unreviewed" > "${TEST_REPO}/file.txt"
+git -C "${TEST_REPO}" commit -q -am "unreviewed change"
+echo "first" > "${TEST_REPO}/file.txt"
+run_hook_raw "${TEST_REPO}" "$(payload_for "git push")"
+if [[ "${HOOK_EC}" -eq 0 && "$(decision_of)" == "deny" && "$(reason_of)" == *"file.txt"* && "$(reason_of)" != *"/codereview"* ]]; then
+  pass "edits undo a commit: denied, names the file, no /codereview instruction"
+else
+  fail "edits undo a commit: expected deny naming file.txt, got $(decision_of)/exit ${HOOK_EC}: $(reason_of)"
+fi
+git -C "${TEST_REPO}" commit -q -am "restore"
+expect "${TEST_REPO}" "git push" abstain 0 "restore committed: nothing to review, abstain"
+teardown_test_repo
+
 setup_test_repo
 echo "v1" > "${TEST_REPO}/CODEREVIEW.md"
 git -C "${TEST_REPO}" add CODEREVIEW.md
@@ -792,7 +832,11 @@ echo "modified" > "${TEST_REPO}/file.txt"
 for cmd in \
   'gh repo create demo --private --source=. --push' \
   'gh repo create demo --public --source . --remote origin --push' \
-  'cd proj && gh repo create demo --source=. --push'; do
+  'cd proj && gh repo create demo --source=. --push' \
+  $'cd .\\x\\\ngh repo create d --source=. --push' \
+  $'Set-Location C:\\src\\hw3\\\ngh repo create d --source=. --push' \
+  $'# dir is C:\\src\\\ngh repo create d --source=. --push' \
+  $'gh repo create d --source=. `\n--push'; do
   run_hook_raw "${TEST_REPO}" "$(payload_for "${cmd}")"
   if [[ "${HOOK_EC}" -eq 0 && "$(decision_of)" == "deny" && "$(reason_of)" == *"without --push"* ]]; then
     pass "gh repo create --push: refused: ${cmd}"
@@ -813,6 +857,37 @@ if [[ "$(decision_of)" == "deny" ]]; then
 else
   fail "gh repo create --push outside a repo: expected deny, got $(decision_of)/exit ${HOOK_EC}"
 fi
+
+# ============================================================
+echo ""
+echo "==> Line continuations and git named by path or with .exe"
+# ============================================================
+#
+# A backslash-newline continues one statement, and git can be named by path
+# or as git.exe. Each of these abstained before (no marker, diff present).
+
+setup_test_repo
+echo "modified" > "${TEST_REPO}/file.txt"
+for cmd in \
+  $'git -C . \\\npush origin main' \
+  $'git push --tags \\\norigin main' \
+  '/usr/bin/git push' \
+  'git.exe push' \
+  'C:\Program\Git\cmd\GIT.EXE push'; do
+  expect "${TEST_REPO}" "${cmd}" deny 0 "push detected and denied: $(printf '%q' "${cmd}")"
+done
+expect "${TEST_REPO}" 'echo /usr/bin/git push' abstain 0 "git path as an echo argument: still abstains"
+# A trailing backslash is a plain path character to PowerShell, and a
+# backtick-newline is PowerShell's continuation: each form is judged.
+expect "${TEST_REPO}" $'# dir is C:\\src\\\ngit push' deny 0 "comment ending in a Windows path, then push: detected and denied"
+expect "${TEST_REPO}" $'git push --tags `\norigin main' deny 0 "backtick continuation after --tags: not tag-only, denied"
+teardown_test_repo
+setup_reviewed_repo
+expect_refused "${TEST_REPO}" $'cd .\\hw3\\\ngit push' "cd to a Windows path ending in a backslash, then push: refused"
+teardown_test_repo
+setup_reviewed_repo
+expect "${TEST_REPO}" $'# dir is C:\\src\\\ngit push' allow 0 "comment ending in a Windows path, then a lone push, marker valid: allowed"
+teardown_test_repo
 
 # ============================================================
 echo ""

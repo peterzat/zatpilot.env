@@ -536,6 +536,23 @@ else
 fi
 git checkout -q -- a.txt
 
+# A rename to plain markdown deletes the source path; the deletion is code.
+REN_DIR="${WORK_DIR}/surface-rename"
+init_repo "${REN_DIR}"
+cd "${REN_DIR}" || exit 1
+mkdir -p .github/workflows
+printf 'name: sec\non: push\njobs: {}\n' > .github/workflows/sec.yml
+git add -A
+git commit -q -m "workflow"
+git update-ref refs/remotes/origin/main HEAD
+git mv .github/workflows/sec.yml notes.md
+out=$("${SCRIPT}" surface)
+if printf '%s\n' "${out}" | grep -qx '.github/workflows/sec.yml'; then
+  pass "surface: a code file renamed to markdown lists the source path"
+else
+  fail "surface: renamed sec.yml missing from '${out}'"
+fi
+
 cd "${WORK_DIR}" || exit 1
 ec=0
 "${SCRIPT}" uncommitted >/dev/null 2>&1 || ec=$?

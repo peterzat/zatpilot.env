@@ -73,6 +73,7 @@ failure.
 | Tag-only push | abstain (no code content to review) |
 | Not inside a git repository | abstain (not our concern) |
 | Skip marker present | allow JSON; marker consumed |
+| Empty diff vs base, but tracked files differ from HEAD (uncommitted edits undo commits) | deny JSON listing the files; reason says to commit or stash them |
 | Nothing to review (empty diff vs base) | abstain, note on stderr |
 | Marker matches, but tracked files differ from HEAD | deny JSON listing the files; reason says to commit them |
 | Marker matches current diff hash, all committed | allow JSON; marker kept |
@@ -104,6 +105,9 @@ commits go out. After a match the hook runs `codereview-marker uncommitted`
 (tracked files that differ from HEAD, review output files excluded; untracked
 files are neither hashed nor pushed) and fails closed if that call fails.
 Committing does not change the hash, so the same marker then allows the push.
+The nothing-to-review exit runs the same check: when uncommitted edits undo a
+commit, the working tree matches the base while the push still sends that
+commit, so the hook refuses until the edits are committed or stashed.
 
 **Windows command shapes.** Native jq on Windows writes CRLF, and Git Bash
 strips only the final CR of a command substitution, so the hook removes every

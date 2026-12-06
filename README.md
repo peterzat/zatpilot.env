@@ -197,6 +197,14 @@ The review cycle, orchestrated by the `/codereview` skill:
 4. Codereview agent (verify mode): confirms security freshness and resolution,
    re-runs tests, and only then writes the push marker and the final entry.
 
+A diff that touches only plain markdown and `.gitignore` gets a light review:
+no test run and no security scan. Everything else gets the full cycle,
+including `requirements.txt`, gitconfig files, and markdown that instructs an
+agent (`AGENTS.md`, `SKILL.md`, `*.agent.md`, `copilot-instructions.md`,
+`*.instructions.md`, `*.prompt.md`), which decide what gets installed or what
+an agent runs. One script decides which files count (`codereview-marker
+surface`), for the tier and for the security scope alike.
+
 The reviewer's tool list excludes edit and write, and the dispatch layer
 refuses to route edits through it; the fixer edits but is forbidden from
 judging its own fixes. The exclusion is friction, not physics: shell remains

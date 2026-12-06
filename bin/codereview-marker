@@ -21,6 +21,21 @@ set -euo pipefail
 #   codereview-marker uncommitted
 #                                # print tracked files whose changes are not
 #                                # committed (review output files excluded)
+#   codereview-marker surface [<ref>]
+#                                # print the security-surface files that differ
+#                                # between <ref> (default: the review base) and
+#                                # the working tree
+#
+# Security surface:
+#   Every changed file except the review output files and plain markdown.
+#   Markdown that instructs an agent is code, not documentation, and stays
+#   in: AGENTS.md, CLAUDE.md, GEMINI.md, SKILL.md, any *copilot-instructions.md,
+#   any *.agent.md, *.instructions.md, *.prompt.md, or *.chatmode.md, and any
+#   .md under .github/agents, .github/skills, .github/instructions,
+#   .github/prompts, .copilot, or .claude. The diff is against the working
+#   tree, so committed, staged, and unstaged changes all count. The codereview
+#   agent reads this one list for both the light-tier test (light only if it
+#   holds nothing but .gitignore files) and the security scope.
 #
 # Uncommitted changes:
 #   The marker hashes the base against the working tree, but a push sends
@@ -65,6 +80,9 @@ Usage:
   codereview-marker skip-path  # print one-shot skip marker file path to stdout
   codereview-marker uncommitted
                                # print tracked files with uncommitted changes
+  codereview-marker surface [<ref>]
+                               # print security-surface files changed since <ref>
+                               # (default: the review base)
 EOF
   exit 1
 }
@@ -118,6 +136,41 @@ resolve_base() {
   fi
 }
 
+# True when a changed path belongs to the security surface (see header).
+in_surface() {
+  local f="$1"
+  case "${f}" in
+    *.md) ;;
+    *) return 0 ;;
+  esac
+  case "${f##*/}" in
+    AGENTS.md|CLAUDE.md|GEMINI.md|SKILL.md|*copilot-instructions.md) return 0 ;;
+    *.agent.md|*.instructions.md|*.prompt.md|*.chatmode.md) return 0 ;;
+  esac
+  case "/${f}" in
+    */.github/agents/*|*/.github/skills/*|*/.github/instructions/*|*/.github/prompts/*) return 0 ;;
+    */.copilot/*|*/.claude/*) return 0 ;;
+  esac
+  return 1
+}
+
+# Security-surface files that differ between <ref> (default: the review base)
+# and the working tree. The ref can come from SECURITY_META in a file the repo
+# controls, so it is validated before it reaches git: a value beginning with
+# '-' would be parsed as an option (`--output=<path>` overwrites that path).
+list_surface() {
+  local ref="${1:-}" tree f
+  [[ -n "${ref}" ]] || ref=$(resolve_base)
+  if [[ "${ref}" == -* ]] || ! tree=$(git rev-parse --verify --quiet "${ref}^{tree}"); then
+    printf 'codereview-marker: cannot resolve %s to a tree\n' "${ref}" >&2
+    return 1
+  fi
+  git -c core.quotePath=false diff --name-only -z "${tree}" -- "${EXCLUDES[@]}" \
+    | while IFS= read -r -d '' f; do
+        if in_surface "${f}"; then printf '%s\n' "${f}"; fi
+      done
+}
+
 # Tracked files that differ between HEAD (the empty tree on an unborn branch)
 # and the working tree, review output files excluded. Staged and unstaged
 # changes both count: neither is in a commit yet.
@@ -165,6 +218,11 @@ case "${1:-}" in
   uncommitted)
     require_git
     list_uncommitted
+    ;;
+  surface)
+    require_git
+    [[ $# -le 2 ]] || usage
+    list_surface "${2:-}"
     ;;
   *)
     usage

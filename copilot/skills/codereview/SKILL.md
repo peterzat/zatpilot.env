@@ -54,7 +54,8 @@ Read the `Security scope needed:` line from the agent's report.
 - `full` or a file list: dispatch the security agent: "Use the security agent:
   scope <full | file list>." It writes SECURITY.md and returns its findings.
 
-A light-tier review (docs only, stated in the agent's report) skips the scan.
+A light-tier review (plain markdown and `.gitignore` only, stated in the agent's
+report) skips the scan.
 
 ## Step 4: Fix cycle
 

@@ -61,7 +61,7 @@ machinery the course does not need.
   /tester design's greenfield line cap with its percentage arithmetic are
   gone, and the tester agent records an uncertainty it would have asked
   about as a NOTE.
-- [ ] The light review tier covers only `.gitignore` and `.md` files that
+- [x] The light review tier covers only `.gitignore` and `.md` files that
   do not instruct an agent. A diff touching `requirements.txt`, a
   `.gitconfig`, `AGENTS.md`, `CLAUDE.md`, a `copilot-instructions.md`, a
   `SKILL.md`, an `*.agent.md`, an `*.instructions.md`, or an `*.prompt.md`
@@ -145,4 +145,4 @@ carried criteria need a live Windows session, which follows this push.
 *Prior spec (2026-09-21): Windows 11 support, 11 of 13 criteria met; the two
 live-session criteria are carried into this spec unchanged.*
 
-<!-- SPEC_META: {"date":"2026-12-06","title":"Refresh from zat.env v1.5 and v1.6","criteria_total":16,"criteria_met":11} -->
+<!-- SPEC_META: {"date":"2026-12-06","title":"Refresh from zat.env v1.5 and v1.6","criteria_total":16,"criteria_met":12} -->

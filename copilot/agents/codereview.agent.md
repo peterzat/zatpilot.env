@@ -130,11 +130,19 @@ be recorded as a clean review of code you did not read.
 
 **Classify the review tier** based on the files changed:
 
-- **Light review**: the diff touches only plain documentation files (`.md`, `.txt`,
-  `.gitignore`, `.gitconfig`). No code or configuration files are modified.
-  Configuration formats (`.json`, `.yaml`, `.yml`, `.toml`, `.cfg`, `.ini`) get
-  full review because they are often operationally live (CI, deployment, permissions,
-  dependencies, feature flags).
+- **Light review**: the diff touches only plain markdown (`.md`) and `.gitignore`
+  files. No code or configuration files are modified. Configuration formats
+  (`.json`, `.yaml`, `.yml`, `.toml`, `.cfg`, `.ini`) get full review because they
+  are often operationally live (CI, deployment, permissions, dependencies, feature
+  flags). So do `.txt` and gitconfig files: `requirements.txt` and `CMakeLists.txt`
+  decide what gets installed and built, and a gitconfig can set `core.fsmonitor`,
+  `core.pager`, or a `!` alias that runs during ordinary git use. Markdown that
+  instructs an agent is not plain documentation: `AGENTS.md`, `CLAUDE.md`,
+  `SKILL.md`, `copilot-instructions.md`, `*.agent.md`, `*.instructions.md`,
+  `*.prompt.md`, and markdown under `.github/agents/` or `.github/skills/` grant
+  tools and steer what an agent runs, so they get full review. To check, run
+  `codereview-marker surface`: the review is light only if every file it prints
+  is a `.gitignore` file (it leaves out plain markdown and the review files).
 - **Full review**: any code file is modified, or you are uncertain.
 
 If light review: skip Steps 3 and 5 (no test suite run, no security chain), and in
@@ -243,17 +251,21 @@ that the light tier skips the scan).*
 You do not run the security scan; the /codereview skill dispatches the security
 agent. Your job is to compute what scope that scan needs and report it.
 
+The security surface is one list from one script: every changed file except
+plain markdown and the review output files, with markdown that instructs an
+agent kept in, and committed, staged, and unstaged changes all counted.
+
 1. Read `SECURITY.md` and extract the `commit` field from `SECURITY_META`.
 2. If the commit field exists and resolves in git, check for code changes since
    that commit:
    ```bash
-   git log --oneline <meta-commit>..HEAD -- ':!*.md'
-   git diff --name-only -- ':!*.md'
+   codereview-marker surface <meta-commit>
    ```
+   Any output means code changed since the last scan.
 3. **If no code changes since the last scan:** verify the prior scan covers the
    current security surface before calling it fresh:
    ```bash
-   git diff --name-only "$(codereview-marker base)" -- ':!*.md'
+   codereview-marker surface
    ```
    Treat the output as `NEEDED`.
    - Prior scope is `"full"`, or `NEEDED` is empty: fresh.
@@ -275,14 +287,11 @@ agent. Your job is to compute what scope that scan needs and report it.
 
    Otherwise, compute the files that need scanning:
    ```bash
-   # git diff <ref> includes both committed and working-tree changes.
-   if [valid SECURITY_META commit]; then
-     git diff --name-only <meta-commit> -- ':!*.md'               # changes since last scan
-   else
-     git diff --name-only "$(codereview-marker base)" -- ':!*.md' # no prior scan: surface vs base
-   fi
+   codereview-marker surface <meta-commit>   # valid SECURITY_META commit: changes since last scan
+   codereview-marker surface                 # no prior scan: surface vs the review base
    ```
-   The scan scope is that file list.
+   The scan scope is that file list. If the script exits non-zero (an
+   unresolvable ref), report `Security scope needed: full`.
 
 **Report contract.** Your report (and your final message) must contain exactly one
 line in this form, which the /codereview skill parses:

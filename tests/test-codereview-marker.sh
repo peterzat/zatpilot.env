@@ -448,6 +448,94 @@ else
   fail "uncommitted: unborn expected 'b.txt'/exit 0, got '${out}'/exit ${ec}"
 fi
 
+# --- surface subcommand ---
+#
+# The security surface and the light-tier test read one list: every changed
+# file except the review output files and plain markdown. Markdown that
+# instructs an agent is code and stays in.
+
+echo ""
+echo "==> surface subcommand"
+SUR_DIR="${WORK_DIR}/surface"
+init_repo "${SUR_DIR}"
+cd "${SUR_DIR}" || exit 1
+git update-ref refs/remotes/origin/main HEAD
+BASE_SHA=$(git rev-parse HEAD)
+
+out=$("${SCRIPT}" surface); ec=$?
+if [[ "${ec}" -eq 0 && -z "${out}" ]]; then
+  pass "surface: no changes prints nothing, exit 0"
+else
+  fail "surface: no changes expected empty/exit 0, got '${out}'/exit ${ec}"
+fi
+
+mkdir -p docs sub/.github/agents .github/instructions .github/prompts .github/skills/x .claude
+echo "x" > docs/guide.md
+echo "x" > README.md
+echo "x" > CODEREVIEW.md
+echo "x" > SECURITY.md
+echo "x" > notes.txt
+echo "*.log" > .gitignore
+echo "x" > AGENTS.md
+echo "x" > CLAUDE.md
+echo "x" > docs/SKILL.md
+echo "x" > review.agent.md
+echo "x" > sub/.github/agents/plain.md
+echo "x" > .github/copilot-instructions.md
+echo "x" > .github/instructions/py.instructions.md
+echo "x" > .github/prompts/fix.prompt.md
+echo "x" > .github/skills/x/notes.md
+echo "x" > .claude/notes.md
+git add -A
+git commit -q -m "mixed changes"
+echo "x" > app.py
+git add app.py
+out=$("${SCRIPT}" surface | LC_ALL=C sort | tr '\n' ' ')
+want=".claude/notes.md .github/copilot-instructions.md .github/instructions/py.instructions.md .github/prompts/fix.prompt.md .github/skills/x/notes.md .gitignore AGENTS.md CLAUDE.md app.py docs/SKILL.md notes.txt review.agent.md sub/.github/agents/plain.md "
+if [[ "${out}" == "${want}" ]]; then
+  pass "surface: code, config, and agent-instruction markdown in; plain markdown and review files out"
+else
+  fail "surface: expected '${want}', got '${out}'"
+fi
+
+echo "y" >> a.txt
+out=$("${SCRIPT}" surface)
+if printf '%s\n' "${out}" | grep -qx 'a.txt'; then
+  pass "surface: unstaged working-tree change is included"
+else
+  fail "surface: unstaged a.txt missing from '${out}'"
+fi
+
+out=$("${SCRIPT}" surface HEAD | LC_ALL=C sort | tr '\n' ' ')
+if [[ "${out}" == "a.txt app.py " ]]; then
+  pass "surface <ref>: diffs that ref against the working tree"
+else
+  fail "surface HEAD: expected 'a.txt app.py ', got '${out}'"
+fi
+
+out=$("${SCRIPT}" surface "${BASE_SHA}" | grep -c . || true)
+if [[ "${out}" -eq 14 ]]; then
+  pass "surface <sha>: a commit sha works as the ref"
+else
+  fail "surface <sha>: expected 14 files, got ${out}"
+fi
+
+ec=0
+"${SCRIPT}" surface "--output=${WORK_DIR}/pwned" >/dev/null 2>&1 || ec=$?
+if [[ "${ec}" -eq 1 && ! -e "${WORK_DIR}/pwned" ]]; then
+  pass "surface: a ref beginning with '-' is refused, never passed to git"
+else
+  fail "surface: option-shaped ref expected exit 1, got ${ec}"
+fi
+ec=0
+"${SCRIPT}" surface no-such-ref >/dev/null 2>&1 || ec=$?
+if [[ "${ec}" -eq 1 ]]; then
+  pass "surface: an unresolvable ref exits 1"
+else
+  fail "surface: unresolvable ref expected exit 1, got ${ec}"
+fi
+git checkout -q -- a.txt
+
 cd "${WORK_DIR}" || exit 1
 ec=0
 "${SCRIPT}" uncommitted >/dev/null 2>&1 || ec=$?

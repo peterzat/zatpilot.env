@@ -51,10 +51,13 @@ reword one side of a contract, update the other side and the lint in the same
 increment.
 
 - **Marker single-sourcing.** `bin/codereview-marker` owns the cache dir,
-  project hash, base resolution, and diff hash. The hook, `codereview-skip`,
-  and the codereview agent invoke it bare-name (the hook also self-locates it
-  via its sibling `../bin/` so enforcement never depends on PATH). No inline
-  reimplementations.
+  project hash, base resolution, diff hash, the uncommitted-file list the hook
+  checks after a marker match, and the security surface (changed files minus
+  plain markdown and the review outputs) that the codereview agent reads for
+  both the light-tier test and the security scope. The hook,
+  `codereview-skip`, and the codereview agent invoke it bare-name (the hook
+  also self-locates it via its sibling `../bin/` so enforcement never depends
+  on PATH). No inline reimplementations.
 - **Gate wording.** The gate is BLOCK-only. The hook's deny reason, the
   codereview agent's marker conditions, and README's severity table must agree.
   The bypass is always described as two separate commands.

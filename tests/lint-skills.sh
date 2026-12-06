@@ -176,6 +176,18 @@ has "${SEC_AGENT}" "Requires a reachable attack" "security agent: BLOCK needs a 
 has "${SEC_AGENT}" "^### Coverage" "security agent: SECURITY.md records coverage"
 has "${SEC_AGENT}" "do not run the suites" "security agent: scans code, runs no suites"
 has "${ARCH_AGENT}" "^### What counts as a finding" "architect agent: calibration rules apply while evaluating"
+
+# Light tier and security scope read one list. A light review skips tests and
+# the security scan, so it covers only plain markdown and .gitignore; an
+# inline pathspec that drops every .md would leave agent instructions
+# unscanned.
+has "${CR_AGENT}" 'Light review\*\*: the diff touches only plain markdown' "codereview agent: light tier is plain markdown and .gitignore"
+has "${CR_AGENT}" 'So do `\.txt` and gitconfig files' "codereview agent: .txt and gitconfig get full review"
+has "${CR_AGENT}" 'instructs an agent is not plain documentation' "codereview agent: agent-instruction markdown gets full review"
+has "${CR_AGENT}" '^   codereview-marker surface <meta-commit>' "codereview agent: security scope comes from codereview-marker surface"
+hasnt "${CR_AGENT}" ":!\\*\\.md" "codereview agent: no inline pathspec that drops all markdown"
+has bin/codereview-marker '^  surface\)' "codereview-marker: surface subcommand arm"
+has bin/codereview-marker '\*\.agent\.md\|\*\.instructions\.md\|\*\.prompt\.md' "codereview-marker: Copilot instruction files stay in the surface"
 has "${SEC_AGENT}" "never reproduce the" "security agent: secret redaction rule"
 has "${SEC_AGENT}" "Do not re-flag accepted risks" "security agent: accepted-risk suppression"
 

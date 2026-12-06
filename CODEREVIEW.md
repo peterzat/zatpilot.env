@@ -1,49 +1,38 @@
-## Review - 2026-12-06 (commit: 99b8134)
+## Review - 2026-12-06 (commit: 7104499)
 
-**Summary:** Refresh review of 99b8134 ("gate: a tag push is gated like any
-push"), which removes the hook's tag-only skip, its lint and tests, and the
-docs that described it. The removal is correct and closes the reproduced
-case (a tag on an unpushed commit of the current branch). One WARN, a README
-sentence that overstated the coverage, was fixed in one /codefix cycle with
-documentation only. Suite 831/831 before and after.
+**Summary:** Light review of 7104499 ("docs: the deferred named-ref checks
+get a BACKLOG entry"), which adds the `push-gate-named-refs` BACKLOG entry,
+repoints README.md and hooks/README.md from SPEC.md to it, and rewords the
+ambiguous "it" in hooks/README.md's push-first paragraph. Both resolve NOTEs
+from the prior review. `codereview-marker surface` is empty (plain markdown
+only). Statements checked against the code: the push-first check does run
+before the not-a-repo exit (hooks/pre-push-codereview.sh:387-394), and
+zat.env's hook is 967 lines today. No BLOCK or WARN.
 
 **External reviewers:**
-None configured.
+Skipped (light review).
 
 **Built-in review:**
-`/code-review high`: 5 findings, 5 kept after Step 6 (1 merged into the WARN, 4 as NOTE).
+Skipped (light review).
 
 ### Findings
 
-[WARN] README.md:234 - The new sentence said a tag push "gets no skip", but the gate judges only the current branch's diff, so a tag on a commit HEAD cannot reach still pushes unreviewed commits (also claude-code, security). Fixed (documentation).
-  Evidence: hooks/pre-push-codereview.sh:431 computes `codereview-marker hash` (current branch vs its upstream) whatever refspec the push names. Reproduced: on a clean `main` equal to origin/main, a tag `v1.0` on an unpushed commit of branch `feat`; `git push origin v1.0`, `git push --tags`, and `git push origin feat` each print "nothing to review. Allowed." SPEC.md ("Deliberately not ported") leaves named-ref and `--all` checks out of scope, so the code behavior is the chosen design; the text overstated it.
+[NOTE] BACKLOG.md:55 - The entry's scope drops `--all`. SPEC.md:108 lists "its named-ref and `--all` checks" as not ported, and the commit moves the durable record of that deferral to BACKLOG.md because the next /spec replaces SPEC.md. The entry covers `-C` and a named branch or tag only, so once SPEC.md is replaced the `--all` (and `--mirror`, `--tags`) gap is recorded nowhere; README.md:235 and hooks/README.md:88 also describe only named refs. Medium confidence it matters.
+  Suggested fix: name `--all`/`--mirror` pushes in the entry's description and revisit criteria, via `spec-backlog-apply` (delete and re-append).
 
-[NOTE] hooks/pre-push-codereview.sh:392 - Tag pushes now inherit the empty-tree base fallback (claude-code). Medium confidence it matters. From a detached HEAD with origin/HEAD unset, or a branch with no upstream and no origin/<branch>, `resolve_base` (bin/codereview-marker:128) falls back to the empty tree, so a tag push is denied until the whole repo is reviewed. These pushes abstained before.
+[NOTE] BACKLOG.md:52 - Format differs from the template in copilot/skills/spec/SKILL.md:183-187 and the other entries: no blank line after the heading, and `**One-line description:**` carries a colon the template omits. bin/spec-backlog-apply matches on headings only, so nothing breaks. Low confidence it matters.
 
-[NOTE] tests/lint-skills.sh:243 - `hasnt "${HOOK}" 'tag_only|tag-only'` pins only the old identifiers; a skip reintroduced under another name passes the lint (claude-code). The behavior tests in tests/test-pre-push-hook.sh are the real guard.
-
-[NOTE] hooks/README.md:94 - "The push-first check runs before the not-a-repo exit so it cannot carry an earlier statement past it": "it" reads as the push-first check, not the exit (claude-code). Low confidence it misleads.
-
-[NOTE] tests/test-pre-push-hook.sh:891 - The check label "backtick continuation after --tags: not tag-only, denied" names the removed detector (claude-code).
-
-[NOTE] README.md:239, hooks/README.md:91 - The fix points readers to SPEC.md for the out-of-scope decision. SPEC.md is a per-unit working document that the next /spec replaces, so the pointer can go stale; the decision could be stated in README.md itself. Low confidence it matters.
-
-[NOTE] SPEC.md:14 - The push-first criterion still says "for a tag-only push". The criterion holds (`git tag v9 && git push origin v9` is refused, tests/test-pre-push-hook.sh:671), but the phrase now names a removed concept. Left as is; criteria are not reworded outside /spec.
-
-[NOTE] bin/codereview-marker:154 - Plain `.md` files are outside the security surface, and a full review checks prose for secrets only in the light tier, so a key pasted into README.md alongside a code change has no check (security).
-
-[NOTE] Other security NOTEs as recorded in SECURITY.md: missed push spellings now include `git subtree push`; empty, non-JSON, or trailing-garbage hook input passes silently although the header (line 41) says a garbled payload fails closed; the carried wrapper/backtick/gh-path gaps, not-a-repo `git -C` abstain, renamed payload keys, `write_bash`/`write_powershell`, per-word process cost, net-diff-only surface, submodule `ignore = all`, home path in a test string, and three NOTEs in installer and spec-backlog-apply files. Resolved by 99b8134: the tag-only skip WARN and the `v2`-branch-read-as-tag NOTE.
+[NOTE] BACKLOG.md:58 - "grew its hook from about 380 to 967 lines" (copied from SPEC.md:110). zat.env's hook was 344 lines before the push-first rule (b065794) and 400 after it (78c6fa1); the push-first rule and prefix detection, which this repo did port, account for part of the growth. The figure is close enough for its purpose. Low confidence it matters.
 
 ### Fixes Applied
 
-- [WARN] README.md:234 - The Mechanics bullet now adds that the gate judges only the current branch's diff against its upstream, so a push naming another branch, or a tag on a commit the current branch does not contain, is not checked (named-ref checks deliberately out of scope). (also claude-code, security)
-- [WARN] hooks/README.md:87 - New "What the diff covers" paragraph in the Decision contract section states the same limit. No hook code changed.
+None.
 
 ### Accepted Risks
 
 None.
 
 ---
-*Prior review (2026-12-06): full review of e86ecaf..add87c0 (push-first rule, uncommitted-changes check, gh repo create --push refusal, Windows forms, review-prompt re-baseline); six WARNs fixed over three /codefix cycles, one WARN (tag-only skip) held for a user decision and resolved by 99b8134; suite 828/828.*
+*Prior review (2026-12-06): refresh review of 99b8134 (tag push gated like any push); one WARN (README overstated tag-push coverage) fixed with documentation in one /codefix cycle, 8 NOTEs, two of which (SPEC.md pointer, ambiguous "it") 7104499 resolves; suite 831/831.*
 
-<!-- REVIEW_META: {"date":"2026-12-06","commit":"99b8134","reviewed_up_to":"99b813477f126ee9cfcd9929ba0cbd1a0e8e1a52","base":"origin/main","tier":"refresh","block":0,"warn":1,"note":8,"diff_hash":"dbe00a6d829900b1","tests_pass":831,"tests_fail":0} -->
+<!-- REVIEW_META: {"date":"2026-12-06","commit":"7104499","reviewed_up_to":"7104499a073a7851190c327a4c99951b9f8fd53d","base":"origin/main","tier":"light","block":0,"warn":0,"note":3,"diff_hash":"3f4cd20fd04430a5"} -->

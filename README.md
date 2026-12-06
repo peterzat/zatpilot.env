@@ -396,6 +396,33 @@ as the count grows. When adding or maintaining a prompt, ask two questions:
 what model behavior is this supposed to change, and how would I know if it's
 working? Instructions that cannot answer both are the first to delete.
 
+**Re-baseline on each model generation.** Every piece of a harness encodes an
+assumption about what the model cannot do on its own, and a new model
+generation invalidates some of those assumptions. When one ships, re-check the
+prompts against the vendor's guidance for that model and, where a claim can be
+tested, against real data. The December 2026 pass followed Anthropic's
+guidance for Claude Opus 5 and later. The review agents now report every
+finding with a stated confidence and let severity filter, instead of omitting
+anything below 80% confidence: re-reviewing 10 diffs that had each passed
+review with a real bug, the new wording caught 9 of the 12 bugs against 7. The
+separate re-check passes are gone, because these models check their own
+reasoning and an explicit re-check makes them over-verify. Capitalized
+emphasis and line-count caps were restated plainly, because current models
+follow instructions literally and leftover emphasis over-applies. Specs,
+verification, and the review files were left alone: they do not compensate
+for a model limit, so they do not decay with it. On another vendor's model,
+the same question applies against that vendor's guidance.
+
+**Bound a strong model, don't prop it up.** Re-baselining removes guards a
+weaker model needed. A stronger model needs a different kind: it does more
+than it is asked when nothing says where a step ends. In one agent-first
+project on the parent harness, a security scan kept each scan's history inside
+every finding until SECURITY.md reached 953 KB, and the reviews that ran for
+hours had scans running whole test suites and polling for them. Each step was
+thorough; nothing said where to stop. The fix is to state the shape of what a
+step writes and the scope of what it does (the security agent reads code and
+runs no suites), not to add guards for weaknesses the model no longer has.
+
 **Spec is code.** A spec is not documentation. It is the verification contract
 that defines what done looks like. A well-written acceptance criterion is
 worth more than a well-written prompt, because it tells the agent (and the

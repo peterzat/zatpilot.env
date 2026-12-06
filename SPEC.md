@@ -67,7 +67,7 @@ machinery the course does not need.
   `SKILL.md`, an `*.agent.md`, an `*.instructions.md`, or an `*.prompt.md`
   gets a full review. The codereview agent, the /codereview skill, and
   README agree.
-- [ ] README's Model choice paragraph and its Reasoning depth row no longer
+- [x] README's Model choice paragraph and its Reasoning depth row no longer
   present re-check passes as the substitute for effort control, and the
   Philosophy section has a paragraph on re-baselining for each model
   generation and one on bounding a strong model rather than propping it up.
@@ -75,7 +75,7 @@ machinery the course does not need.
   item checking whether a custom agent's `model:` and reasoning-effort
   frontmatter take effect in the live CLI, and which key spelling is
   accepted. No agent file adopts either field in this turn.
-- [ ] `bash tests/run-all.sh` passes in full on Linux with shellcheck 0.8
+- [x] `bash tests/run-all.sh` passes in full on Linux with shellcheck 0.8
   installed, which today fails on SC2221 and SC2222 in the hook.
 - [ ] The junction-and-copy fallback produces a working install on a Windows
   account that may not create symbolic links, and says that re-running is
@@ -145,4 +145,4 @@ carried criteria need a live Windows session, which follows this push.
 *Prior spec (2026-09-21): Windows 11 support, 11 of 13 criteria met; the two
 live-session criteria are carried into this spec unchanged.*
 
-<!-- SPEC_META: {"date":"2026-12-06","title":"Refresh from zat.env v1.5 and v1.6","criteria_total":16,"criteria_met":12} -->
+<!-- SPEC_META: {"date":"2026-12-06","title":"Refresh from zat.env v1.5 and v1.6","criteria_total":16,"criteria_met":14} -->

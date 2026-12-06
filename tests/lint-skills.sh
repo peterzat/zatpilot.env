@@ -533,6 +533,8 @@ if [[ -f "${INSTALLER}" ]]; then
   has "${INSTALLER}" 'powershell: \$pscmd' "installer: Windows hook entry carries a powershell command"
   has "${INSTALLER}" '\.cmd' "installer: generates .cmd shims for PowerShell"
   has "${INSTALLER}" 'ZATPILOT_SKIP_WINDOWS_PATH' "installer: sandboxed runs can skip the user PATH write"
+  has "${INSTALLER}" 'ZATPILOT_FORCE_COPY' "installer: tests can force the copy path"
+  has "${INSTALLER}" 'is_repo_copy' "installer: a copy of any committed version counts as installed"
   has "${INSTALLER}" 'icacls' "installer: tightens the marker cache ACL on Windows"
   hasnt "${INSTALLER}" 'add_windows_path_entry .*usr/bin' "installer: never puts Git usr/bin on the Windows PATH"
 fi

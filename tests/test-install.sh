@@ -19,6 +19,8 @@ set -uo pipefail
 #     bash one, because a bash entry never fires there.
 #   - ZATPILOT_SKIP_WINDOWS_PATH keeps a sandboxed run from writing the
 #     sandbox bin directory into the real Windows user PATH.
+#   - ZATPILOT_FORCE_COPY runs the copy path on a machine that could make
+#     symlinks, so the copy-mode re-run is tested wherever Windows is.
 
 REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 INSTALLER="${REPO_DIR}/zatpilot.env-install.sh"
@@ -288,6 +290,119 @@ else
 fi
 
 rm -rf "${SANDBOX2}"
+
+# ============================================================
+echo ""
+echo "==> Copy mode: re-run after a pull, then a switch to links"
+# ============================================================
+# Copy mode is what a Windows account without symlink rights gets, and a
+# developer machine with Developer Mode on never takes that path on its
+# own. ZATPILOT_FORCE_COPY puts it there. A pull leaves the copies behind
+# the repo, and the re-run the installer asks for has to refresh them
+# rather than read them as user content; so does the re-run after turning
+# Developer Mode on.
+
+if [[ "${PLATFORM}" != "windows" ]]; then
+  echo "  skip copy mode exists only on Windows"
+else
+
+SANDBOX3=$(mktemp -d)
+C3="${SANDBOX3}/.copilot"
+install_into() {
+  local home="$1"; shift
+  (
+    export HOME="${home}"
+    export GIT_CONFIG_GLOBAL="${home}/.gitconfig"
+    export GIT_NAME="Test User"
+    export GIT_EMAIL="test@test.invalid"
+    export ZATPILOT_SKIP_WINDOWS_PATH=1
+    unset COPILOT_HOME
+    env "$@" bash "${INSTALLER}"
+  ) 2>&1
+}
+
+out=$(install_into "${SANDBOX3}" ZATPILOT_FORCE_COPY=1); ec=$?
+if [[ "${ec}" -eq 0 && "${out}" == *"Links:    copy"* ]]; then
+  pass "forced copy install exits 0 and reports copy mode"
+else
+  fail "forced copy install: exit ${ec}, mode line missing"
+fi
+if [[ "${out}" == *"Re-run this"*"installer after every pull"* ]]; then
+  pass "copy mode repeats the re-run reminder at the end"
+else
+  fail "copy mode does not end with the re-run reminder"
+fi
+
+AGENT_SRC="${REPO_DIR}/copilot/agents/codereview.agent.md"
+INSTR_SRC="${REPO_DIR}/copilot/global-copilot-instructions.md"
+if [[ ! -L "${C3}/agents/codereview.agent.md" ]] && cmp -s "${C3}/agents/codereview.agent.md" "${AGENT_SRC}" \
+   && [[ -f "${C3}/skills/codereview/SKILL.md" ]]; then
+  pass "copy mode installs agents as copies and skills that resolve"
+else
+  fail "copy mode install shape wrong"
+fi
+
+# Stand in for a pull: put an earlier committed version of a file where the
+# installer's copy is. A clone too shallow to have one skips the check and
+# leaves the current copy in place.
+stand_in_older() {
+  local rel="$1" dest="$2" prev
+  prev=$(git -C "${REPO_DIR}" log --format=%H -n 2 -- "${rel}" 2>/dev/null | sed -n 2p)
+  [[ -n "${prev}" ]] || return 1
+  git -C "${REPO_DIR}" show "${prev}:${rel}" > "${dest}"
+}
+stale_ok=1
+stand_in_older copilot/agents/codereview.agent.md "${C3}/agents/codereview.agent.md" || stale_ok=0
+stand_in_older copilot/global-copilot-instructions.md "${C3}/copilot-instructions.md" || stale_ok=0
+# Content the installer never wrote under an installed name stays put.
+echo "user agent" > "${C3}/agents/tester.agent.md"
+
+out=$(install_into "${SANDBOX3}" ZATPILOT_FORCE_COPY=1); ec=$?
+if [[ "${ec}" -eq 0 ]]; then pass "copy-mode re-run exits 0"; else fail "copy-mode re-run exited ${ec}"; fi
+if [[ "${stale_ok}" -eq 1 ]]; then
+  if cmp -s "${C3}/agents/codereview.agent.md" "${AGENT_SRC}" && [[ "${out}" != *"skipping codereview"* ]]; then
+    pass "a stale agent copy is refreshed, not skipped"
+  else
+    fail "stale agent copy was skipped instead of refreshed"
+  fi
+  bak_count=$(find "${C3}" -name '*.bak' 2>/dev/null | wc -l)
+  if cmp -s "${C3}/copilot-instructions.md" "${INSTR_SRC}" && [[ "${bak_count}" -eq 0 ]]; then
+    pass "a stale instructions copy is refreshed without a .bak"
+  else
+    fail "stale instructions copy: refreshed=$(cmp -s "${C3}/copilot-instructions.md" "${INSTR_SRC}" && echo yes || echo no), .bak files=${bak_count}"
+  fi
+else
+  echo "  skip no earlier committed version to stand in for a pull (shallow clone)"
+fi
+if grep -q "user agent" "${C3}/agents/tester.agent.md" && [[ "${out}" == *"skipping tester.agent.md"* ]]; then
+  pass "an agent file the installer did not write is preserved"
+else
+  fail "a foreign agent file was replaced"
+fi
+if [[ "${out}" != *"replacing with symlink"* ]]; then
+  pass "copy-mode re-run does not warn about its own helper copies"
+else
+  fail "copy-mode re-run warns about its own helper copies"
+fi
+
+# The copy-mode warning says to turn Developer Mode on and re-run. That
+# re-run has to turn the copies into links; it can only be exercised where
+# this account may create symlinks.
+if [[ "${LINK_MODE}" == "symlink" ]]; then
+  out=$(install_into "${SANDBOX3}"); ec=$?
+  if [[ "${ec}" -eq 0 && -L "${C3}/agents/codereview.agent.md" && -L "${C3}/copilot-instructions.md" ]]; then
+    pass "re-run with symlinks available replaces the copies with links"
+  else
+    fail "copies survived the switch to symlink mode (exit ${ec})"
+  fi
+  bak_count=$(find "${C3}" -name '*.bak' 2>/dev/null | wc -l)
+  if [[ "${bak_count}" -eq 0 ]]; then pass "switch to links leaves no .bak"; else fail "switch to links left ${bak_count} .bak file(s)"; fi
+else
+  echo "  skip switch to links: this account cannot create symlinks"
+fi
+
+rm -rf "${SANDBOX3}"
+fi
 
 # ============================================================
 echo ""

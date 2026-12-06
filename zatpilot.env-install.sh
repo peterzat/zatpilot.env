@@ -85,6 +85,10 @@ if [[ "${PLATFORM}" == "windows" ]]; then
     LINK_MODE=copy
   fi
   rm -rf "${PROBE_DIR}"
+  # ZATPILOT_FORCE_COPY=1 takes the copy path on an account that could make
+  # symlinks. tests/test-install.sh sets it, so a developer machine with
+  # Developer Mode on still exercises the path a student machine takes.
+  [[ "${ZATPILOT_FORCE_COPY:-}" == "1" ]] && LINK_MODE=copy
 
   BASH_EXE_WIN="$(winpath "$(command -v bash)")"
   [[ "${BASH_EXE_WIN}" == *.exe ]] || BASH_EXE_WIN="${BASH_EXE_WIN}.exe"
@@ -134,14 +138,32 @@ link_file() {
   fi
 }
 
-# is_installed_link <path>: true when the path is something this installer
-# put there (a symlink in symlink mode, a junction or an identical copy in
-# copy mode) rather than user content that must be preserved.
+# is_repo_copy <file> <src>: true when the file is a byte-identical copy of
+# the repo source or of any committed version of it. A pull changes the
+# source and leaves a copy-mode install behind, so comparing against the
+# current source alone reads every stale copy as user content and the
+# re-run that is meant to refresh it skips it instead. The history is
+# captured before matching: under pipefail, grep -q closing the pipe early
+# would turn a match into a failure.
+is_repo_copy() {
+  local p="$1" src="$2" blob history
+  cmp -s "${p}" "${src}" && return 0
+  blob=$(git -C "${REPO_DIR}" hash-object --no-filters -- "${p}" 2>/dev/null) || return 1
+  history=$(git -C "${REPO_DIR}" log --all --format= --raw --no-abbrev \
+    -- "${src#"${REPO_DIR}/"}" 2>/dev/null) || return 1
+  [[ -n "${blob}" && "${history}" == *" ${blob} "* ]]
+}
+
+# is_installed_link <path> [src]: true when the path is something this
+# installer put there (a symlink, a junction in copy mode, or a copy of the
+# repo file) rather than user content that must be preserved. Copies count
+# in both modes, so turning on Developer Mode and re-running replaces them
+# with links instead of skipping them.
 is_installed_link() {
   local p="$1" src="${2:-}"
   [[ -L "${p}" ]] && return 0
-  [[ "${LINK_MODE}" == "symlink" ]] && return 1
   if [[ -d "${p}" ]]; then
+    [[ "${LINK_MODE}" == "symlink" ]] && return 1
     # A junction reports as a reparse point to Windows but as a plain
     # directory to MSYS; ask Windows.
     local kind
@@ -150,7 +172,7 @@ is_installed_link() {
     [[ "${kind}" == "Junction" || "${kind}" == "SymbolicLink" ]] && return 0
     return 1
   fi
-  [[ -n "${src}" ]] && cmp -s "${p}" "${src}" && return 0
+  [[ -n "${src}" && -f "${p}" ]] && is_repo_copy "${p}" "${src}" && return 0
   return 1
 }
 
@@ -245,8 +267,8 @@ for script in "${REPO_DIR}/bin"/*; do
   script_name="$(basename "${script}")"
   target="${BIN_DIR}/${script_name}"
 
-  if [[ -L "${target}" ]]; then
-    rm "${target}"
+  if is_installed_link "${target}" "${script}"; then
+    rm -f "${target}"
   elif [[ -f "${target}" ]]; then
     echo "    WARNING: ${target} exists and is not a symlink; replacing with symlink"
     rm "${target}"
@@ -401,6 +423,11 @@ else
 fi
 
 echo "==> Done"
+if [[ "${LINK_MODE}" == "copy" ]]; then
+  echo
+  echo "Copy mode: the installed files do not follow the repo. Re-run this"
+  echo "installer after every pull."
+fi
 echo
 echo "Verify:"
 # The comment column is computed, not hard-coded. These lines interpolate

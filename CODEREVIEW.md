@@ -1,64 +1,49 @@
-## Review - 2026-12-06 (commit: add87c0)
+## Review - 2026-12-06 (commit: 99b8134)
 
-**Summary:** Full review of the four unpushed commits (e86ecaf..add87c0): the
-push-first rule, the uncommitted-changes check, `gh repo create --push`
-refusal, and Windows CRLF and drive-path shapes in the pre-push hook;
-`codereview-marker uncommitted` and `surface`; the review-prompt re-baseline
-across the codereview, security, architect, and tester agents; the light-tier
-narrowing; README and validation docs. Six WARNs were fixed over three
-/codefix cycles (two of them regressions introduced and caught inside the
-cycle). One WARN is held for a user decision. Suite 809/809 before, 828/828
-after.
+**Summary:** Refresh review of 99b8134 ("gate: a tag push is gated like any
+push"), which removes the hook's tag-only skip, its lint and tests, and the
+docs that described it. The removal is correct and closes the reproduced
+case (a tag on an unpushed commit of the current branch). One WARN, a README
+sentence that overstated the coverage, was fixed in one /codefix cycle with
+documentation only. Suite 831/831 before and after.
 
 **External reviewers:**
 None configured.
 
 **Built-in review:**
-`/code-review high`: 7 findings, 7 kept after Step 6 (2 as WARN, 5 as NOTE).
+`/code-review high`: 5 findings, 5 kept after Step 6 (1 merged into the WARN, 4 as NOTE).
 
 ### Findings
 
-[WARN] hooks/pre-push-codereview.sh:475 - A tag-only push is allowed without checking whether it uploads unreviewed commits (security). Requires a user decision; not for /codefix.
-  Evidence: `is_tag_only_push` exits before the repo and marker checks. With an unpushed, unreviewed commit tagged `v1.0`, `git push origin v1.0` and `git push --tags` are let through (security reproduced) while `git push` is denied. Git sends every commit the tag reaches that the remote lacks, so "tag pushes carry no code content" holds only when those commits are already on the remote. Pre-existing gate policy, not introduced by this diff.
-  Suggested fix: choose between (a) dropping the tag-only abstain so every tag push goes through the marker check (simple; a review for every release tag), or (b) moving the tag check after the repo check and abstaining only when `git rev-list -n 1 <tag sources> --not --remotes` prints nothing (keeps the cheap path; more gate code). Either also closes the `v2`-branch-read-as-tag NOTE.
+[WARN] README.md:234 - The new sentence said a tag push "gets no skip", but the gate judges only the current branch's diff, so a tag on a commit HEAD cannot reach still pushes unreviewed commits (also claude-code, security). Fixed (documentation).
+  Evidence: hooks/pre-push-codereview.sh:431 computes `codereview-marker hash` (current branch vs its upstream) whatever refspec the push names. Reproduced: on a clean `main` equal to origin/main, a tag `v1.0` on an unpushed commit of branch `feat`; `git push origin v1.0`, `git push --tags`, and `git push origin feat` each print "nothing to review. Allowed." SPEC.md ("Deliberately not ported") leaves named-ref and `--all` checks out of scope, so the code behavior is the chosen design; the text overstated it.
 
-[NOTE] hooks/pre-push-codereview.sh:233 - `_strip_comment_lines` can hide an earlier statement (also claude-code). Medium confidence that it matters.
-  Evidence: a `#` line inside a multi-line quoted string is not a comment, but the strip deletes it, so `("<newline># "; git commit -am wip )<newline>git push` passes the push-first rule (reproduced). Needs deliberately contrived quoting; a script file containing a push already bypasses the gate, which does not defend against deliberate evasion.
-  Suggested fix: strip only comment lines with no quote, backtick, or `$` characters.
+[NOTE] hooks/pre-push-codereview.sh:392 - Tag pushes now inherit the empty-tree base fallback (claude-code). Medium confidence it matters. From a detached HEAD with origin/HEAD unset, or a branch with no upstream and no origin/<branch>, `resolve_base` (bin/codereview-marker:128) falls back to the empty tree, so a tag push is denied until the whole repo is reviewed. These pushes abstained before.
 
-[NOTE] hooks/pre-push-codereview.sh:481 - The hook judges the current directory, not the push target (also claude-code, security). `git -C <repo> push` from outside any repo abstains. SPEC.md records not following `git -C` as deliberate; pre-existing.
+[NOTE] tests/lint-skills.sh:243 - `hasnt "${HOOK}" 'tag_only|tag-only'` pins only the old identifiers; a skip reintroduced under another name passes the lint (claude-code). The behavior tests in tests/test-pre-push-hook.sh are the real guard.
 
-[NOTE] hooks/pre-push-codereview.sh:162 - Residual detection gaps (also claude-code, security): wrapper options that take an argument (`sudo -u bob git push`, `env -u FOO git push`, `timeout 1.5 git push`), backtick command substitution, and gh named by path or as gh.exe. Pre-existing and uncommon.
+[NOTE] hooks/README.md:94 - "The push-first check runs before the not-a-repo exit so it cannot carry an earlier statement past it": "it" reads as the push-first check, not the exit (claude-code). Low confidence it misleads.
 
-[NOTE] hooks/pre-push-codereview.sh:191 - Detection cost grew with the three normalized forms (security). A 68 KB write-then-push command spawns 635 processes in 1.9 s on Linux (428 in 0.9 s at add87c0). Windows Git Bash forks are slower; a very long command could approach the 30 s timeout, which fails open. Low likelihood; worth timing in the Windows validation pass.
+[NOTE] tests/test-pre-push-hook.sh:891 - The check label "backtick continuation after --tags: not tag-only, denied" names the removed detector (claude-code).
 
-[NOTE] hooks/pre-push-codereview.sh:428 - The toolName filter also matches session-input tools (`write_bash`, `write_powershell`) whose arguments are keystrokes (security). Low confidence: tool names come from CLI descriptions, not an observed payload.
+[NOTE] README.md:239, hooks/README.md:91 - The fix points readers to SPEC.md for the out-of-scope decision. SPEC.md is a per-unit working document that the next /spec replaces, so the pointer can go stale; the decision could be stated in README.md itself. Low confidence it matters.
 
-[NOTE] bin/codereview-marker:147 - `in_surface` matches instruction-file names case-sensitively (claude-code). Low confidence. Lowercase `agents.md`/`claude.md` and `CLAUDE.local.md` count as plain markdown.
+[NOTE] SPEC.md:14 - The push-first criterion still says "for a tag-only push". The criterion holds (`git tag v9 && git push origin v9` is refused, tests/test-pre-push-hook.sh:671), but the phrase now names a removed concept. Left as is; criteria are not reworded outside /spec.
 
-[NOTE] bin/codereview-marker:168 - The gate and the security surface see only the net change since the base (security). A file committed and removed again in a later unpushed commit reaches remote history unread. Whether to scan per-commit content is a design choice.
+[NOTE] bin/codereview-marker:154 - Plain `.md` files are outside the security surface, and a full review checks prose for secrets only in the light tier, so a key pasted into README.md alongside a code change has no check (security).
 
-[NOTE] bin/codereview-marker:186 - A submodule with `ignore = all` in .gitmodules hides a pointer change from the marker hash (security). Fix: `--ignore-submodules=dirty` on the marker's `git diff` calls.
-
-[NOTE] copilot/agents/codereview.agent.md:143 - Bare-name `codereview-marker` can resolve to zat.env's copy on a machine with both harnesses (this one does), whose surface list omits `*.agent.md` and whose markers live in another cache dir. Low confidence it matters on course machines; the bare-name rule predates this diff. This review computed the security scope with the repo's own `bin/codereview-marker surface` so the agent files were scanned.
-
-[NOTE] Other security NOTEs as recorded in SECURITY.md: installer registers the hook path unquoted (zatpilot.env-install.sh:375, :389-400); a renamed `toolName`/`toolArgs` key opens the gate; a version-named branch (`v2`) is read as a tag (carried); Windows `.cmd` shims re-parse arguments (low); `bin/spec-backlog-apply` follows a symlinked BACKLOG.md (low); a test string contains a home-directory path (tests/test-pre-push-hook.sh:141, carried).
+[NOTE] Other security NOTEs as recorded in SECURITY.md: missed push spellings now include `git subtree push`; empty, non-JSON, or trailing-garbage hook input passes silently although the header (line 41) says a garbled payload fails closed; the carried wrapper/backtick/gh-path gaps, not-a-repo `git -C` abstain, renamed payload keys, `write_bash`/`write_powershell`, per-word process cost, net-diff-only surface, submodule `ignore = all`, home path in a test string, and three NOTEs in installer and spec-backlog-apply files. Resolved by 99b8134: the tag-only skip WARN and the `v2`-branch-read-as-tag NOTE.
 
 ### Fixes Applied
 
-- [WARN] hooks/pre-push-codereview.sh:487 - The uncommitted-files deny no longer dies with exit 141 on a long list: new `_file_list` uses `sed -n '1,20p'` and appends "(and N more; run codereview-marker uncommitted for the full list)". Test with 700 files (about 94 KB of names). (security; claude-code for the truncation)
-- [WARN] hooks/pre-push-codereview.sh:462 - The nothing-to-review exit now runs `codereview-marker uncommitted` (fail closed on error) and denies, naming the files and saying to commit or stash, when uncommitted edits undo a commit. Hook header and hooks/README.md contract updated. (claude-code)
-- [WARN] bin/codereview-marker:168 - `list_surface` passes `--no-renames`, so a code file renamed to markdown lists its source path. Marker test added. (claude-code)
-- [WARN] hooks/pre-push-codereview.sh:95, :170 - Pushes split with a line continuation and git named by path or as git.exe (any case) are detected; `git push --tags \<newline>origin main` is no longer read as tag-only. Tests for each form. (security)
-- [WARN] hooks/pre-push-codereview.sh:107 - Regression from the fix above: joining backslash-newline on every shell hid `cd .\hw3\<newline>git push`. Every check now judges three normalized forms (raw, backslash-joined, backtick-joined) through `_NORM_MODE` and keeps the strictest result; PowerShell backtick continuation is detected too. (security post-fix)
-- [WARN] hooks/pre-push-codereview.sh:446 - Same regression in `is_gh_repo_create_push`, which now loops over the three forms. Four deny tests added. (security post-fix)
+- [WARN] README.md:234 - The Mechanics bullet now adds that the gate judges only the current branch's diff against its upstream, so a push naming another branch, or a tag on a commit the current branch does not contain, is not checked (named-ref checks deliberately out of scope). (also claude-code, security)
+- [WARN] hooks/README.md:87 - New "What the diff covers" paragraph in the Decision contract section states the same limit. No hook code changed.
 
 ### Accepted Risks
 
 None.
 
 ---
-*Prior review (2026-08-04): light review of README column alignment and the
-"below the fold" wording; no findings; suite 666/666.*
+*Prior review (2026-12-06): full review of e86ecaf..add87c0 (push-first rule, uncommitted-changes check, gh repo create --push refusal, Windows forms, review-prompt re-baseline); six WARNs fixed over three /codefix cycles, one WARN (tag-only skip) held for a user decision and resolved by 99b8134; suite 828/828.*
 
-<!-- REVIEW_META: {"date":"2026-12-06","commit":"add87c0","reviewed_up_to":"add87c0b63bcf14f92b14a0f4d510386fb45b6d5","base":"origin/main","tier":"full","block":0,"warn":1,"note":11,"diff_hash":"fc2d41ce3ca00758","tests_pass":828,"tests_fail":0} -->
+<!-- REVIEW_META: {"date":"2026-12-06","commit":"99b8134","reviewed_up_to":"99b813477f126ee9cfcd9929ba0cbd1a0e8e1a52","base":"origin/main","tier":"refresh","block":0,"warn":1,"note":8,"diff_hash":"dbe00a6d829900b1","tests_pass":831,"tests_fail":0} -->

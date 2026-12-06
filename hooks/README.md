@@ -84,6 +84,12 @@ coaching channel. The no-marker reason instructs running /codereview
 immediately, forbids offering the bypass, and states the bypass form
 (codereview-skip, then git push, as two separate commands).
 
+**What the diff covers.** Every row judges the current branch's diff against
+its upstream, whatever refspec the push names. A tag push gets no skip, but a
+push that names another branch, or a tag on a commit the current branch does
+not contain, is not checked. Named-ref checks are deliberately out of scope
+(see SPEC.md).
+
 **Why a push must run alone.** The hook runs once, before the command, so it
 judges the repo as it stands when the command starts. In
 `git add . && git commit -m init && git push` the files are not committed yet,

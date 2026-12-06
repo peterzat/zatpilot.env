@@ -232,7 +232,11 @@ Mechanics:
   is denied with the file list. Commit them and retry; the marker stays valid.
 - No match: the push is denied with an instruction to run `/codereview` now.
   Repos with nothing to review pass through. A tag push gets no skip: a tag
-  can point at commits no remote has, and pushing it sends them.
+  can point at commits no remote has, and pushing it sends them. The gate
+  judges only the current branch's diff against its upstream, so a push that
+  names another branch, or a tag on a commit the current branch does not
+  contain, is not checked (named-ref checks are deliberately out of scope;
+  see SPEC.md).
 - A push runs as its own command. The hook sees the repo only as a command
   starts, so in `git add . && git commit -m init && git push` it would judge a
   tree whose files are not committed yet. Such a command is denied with an

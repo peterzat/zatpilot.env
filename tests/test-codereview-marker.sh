@@ -376,6 +376,87 @@ else
   fail "skip-path: project-hash mismatch (path=${p_hash}, skip=${sp_hash})"
 fi
 
+# --- uncommitted subcommand ---
+#
+# The marker hashes the base against the working tree, but a push sends only
+# commits. The hook asks `uncommitted` which tracked files still differ from
+# HEAD after a marker match, so reviewed but uncommitted changes (typically
+# /codefix's fixes) cannot vouch for the commits that would actually go out.
+
+echo ""
+echo "==> uncommitted subcommand"
+UNC_DIR="${WORK_DIR}/unc"
+init_repo "${UNC_DIR}"
+cd "${UNC_DIR}" || exit 1
+
+out=$("${SCRIPT}" uncommitted); ec=$?
+if [[ "${ec}" -eq 0 && -z "${out}" ]]; then
+  pass "uncommitted: clean tree prints nothing, exit 0"
+else
+  fail "uncommitted: clean tree expected empty/exit 0, got '${out}'/exit ${ec}"
+fi
+
+echo "fix" >> a.txt
+out=$("${SCRIPT}" uncommitted)
+if [[ "${out}" == "a.txt" ]]; then
+  pass "uncommitted: unstaged change to a tracked file is listed"
+else
+  fail "uncommitted: expected 'a.txt', got '${out}'"
+fi
+
+git add a.txt
+out=$("${SCRIPT}" uncommitted)
+if [[ "${out}" == "a.txt" ]]; then
+  pass "uncommitted: staged-only change is listed"
+else
+  fail "uncommitted: staged-only expected 'a.txt', got '${out}'"
+fi
+git commit -q -m "fix"
+
+echo "new" > untracked.txt
+out=$("${SCRIPT}" uncommitted)
+if [[ -z "${out}" ]]; then
+  pass "uncommitted: untracked files are not listed (neither hashed nor pushed)"
+else
+  fail "uncommitted: untracked expected empty, got '${out}'"
+fi
+rm -f untracked.txt
+
+for f in CODEREVIEW.md SECURITY.md TESTING.md SPEC.md; do echo "v1" > "${f}"; done
+git add CODEREVIEW.md SECURITY.md TESTING.md SPEC.md
+git commit -q -m "review files"
+for f in CODEREVIEW.md SECURITY.md TESTING.md SPEC.md; do echo "v2" >> "${f}"; done
+out=$("${SCRIPT}" uncommitted)
+if [[ -z "${out}" ]]; then
+  pass "uncommitted: the four review output files are never listed"
+else
+  fail "uncommitted: review files expected empty, got '${out}'"
+fi
+git checkout -q -- .
+
+# Unborn branch: no HEAD yet, so staged files are compared to the empty tree.
+UNB_DIR="${WORK_DIR}/unborn"
+mkdir -p "${UNB_DIR}"
+git -C "${UNB_DIR}" init -q -b main
+cd "${UNB_DIR}" || exit 1
+echo "x" > b.txt
+git add b.txt
+out=$("${SCRIPT}" uncommitted 2>/dev/null); ec=$?
+if [[ "${ec}" -eq 0 && "${out}" == "b.txt" ]]; then
+  pass "uncommitted: unborn branch lists staged files against the empty tree"
+else
+  fail "uncommitted: unborn expected 'b.txt'/exit 0, got '${out}'/exit ${ec}"
+fi
+
+cd "${WORK_DIR}" || exit 1
+ec=0
+"${SCRIPT}" uncommitted >/dev/null 2>&1 || ec=$?
+if [[ "${ec}" -eq 1 ]]; then
+  pass "uncommitted: outside a repo exits 1"
+else
+  fail "uncommitted: outside a repo expected exit 1, got ${ec}"
+fi
+
 # Restore original cwd before exit so trap cleanup of WORK_DIR is safe.
 cd "${START_DIR}" || exit 1
 

@@ -139,11 +139,23 @@ for cmd in \
   "git --exec-path=/usr/lib/git-core push" \
   "git --super-prefix=sub push" \
   "git -C /home/peter/src push" \
+  "git push --force-with-lease"; do
+  expect "${SCRATCH_NOGIT}" "${cmd}" abstain 0 "detects as push (no-git-repo abstain): ${cmd}"
+done
+
+# A push with a statement before it is refused before the not-a-repo exit:
+# the earlier statement may be the git init that makes this a repo.
+for cmd in \
   "git add . && git push" \
   "git commit -m done && git push" \
   "( cd /tmp && git push )" \
-  "git push --force-with-lease"; do
-  expect "${SCRATCH_NOGIT}" "${cmd}" abstain 0 "detects as push (no-git-repo abstain): ${cmd}"
+  "git init && git add . && git commit -m init && git push -u origin main"; do
+  run_hook_raw "${SCRATCH_NOGIT}" "$(payload_for "${cmd}")"
+  if [[ "${HOOK_EC}" -eq 0 && "$(decision_of)" == "deny" && "$(reason_of)" == *"as its own command"* ]]; then
+    pass "statement before push, no-git dir: refused: ${cmd}"
+  else
+    fail "statement before push, no-git dir: expected push-first deny, got $(decision_of)/exit ${HOOK_EC}: ${cmd}"
+  fi
 done
 
 # ============================================================
@@ -225,6 +237,9 @@ echo "==> Dispatch: real repo, diff exists, marker matches -> allow JSON"
 
 setup_test_repo
 echo "modified" > "${TEST_REPO}/file.txt"
+# Committed: a push sends commits, and a matching marker over uncommitted
+# changes is refused (see the uncommitted-changes section below).
+git -C "${TEST_REPO}" commit -q -am "reviewed change"
 EXPECTED=$(cd "${TEST_REPO}" && codereview-marker hash)
 echo "${EXPECTED}" > "${TEST_MARKER}"
 run_hook_raw "${TEST_REPO}" "$(payload_for "git push")"
@@ -599,6 +614,223 @@ else
   fail "missing command key: expected abstain/exit 0, got $(decision_of)/exit ${HOOK_EC}"
 fi
 
+teardown_test_repo
+
+# A repo whose reviewed change is committed and whose marker matches, so a
+# plain `git push` is allowed. Any deny seen from it comes from the rule
+# under test, not from a missing review.
+setup_reviewed_repo() {
+  setup_test_repo
+  echo "reviewed" > "${TEST_REPO}/file.txt"
+  git -C "${TEST_REPO}" commit -q -am "reviewed change"
+  (cd "${TEST_REPO}" && codereview-marker hash) > "${TEST_MARKER}"
+}
+
+# expect_refused <dir> <cmd> <label>: denied by the push-first rule.
+expect_refused() {
+  local dir="$1" cmd="$2" label="$3"
+  run_hook_raw "${dir}" "$(payload_for "${cmd}")"
+  if [[ "${HOOK_EC}" -eq 0 && "$(decision_of)" == "deny" && "$(reason_of)" == *"as its own command"* ]]; then
+    pass "${label}"
+  else
+    fail "${label} (expected push-first deny, got $(decision_of)/exit ${HOOK_EC}: $(reason_of))"
+  fi
+}
+
+# ============================================================
+echo ""
+echo "==> Push-first: a push must be the command's first statement and its only push"
+# ============================================================
+#
+# The hook runs once, before the command, so it judges the repo as it stands
+# when the command starts. A commit, git init, or cd earlier in the same
+# command is invisible to it. The reproduced case: a new project's files are
+# untracked, the diff reads as nothing to review, and the commit exists by
+# the time the push runs.
+
+FRESH_REPO=$(mktemp -d)
+git -C "${FRESH_REPO}" init -q -b main
+git -C "${FRESH_REPO}" config core.autocrlf false
+echo 'print(1)' > "${FRESH_REPO}/app.py"
+expect_refused "${FRESH_REPO}" 'git add . && git commit -m init && git push -u origin main' \
+  "new repo, add+commit+push in one command: refused (was allowed as nothing to review)"
+rm -rf "${FRESH_REPO}"
+
+refused_cmds=(
+  'git status && git push'
+  'git push && git push --tags'
+  'git push origin main; git push origin v1.0'
+  'git tag v9 && git push origin v9'
+  $'git add -A\ngit push'
+  'sh -c "cd /tmp && git push"'
+  'for r in a b; do git push; done'
+  'while true; do git push; done'
+  'if true; then git push; fi'
+)
+for cmd in "${refused_cmds[@]}"; do
+  setup_reviewed_repo
+  expect_refused "${TEST_REPO}" "${cmd}" "statement before or second push, marker valid: refused: $(printf '%q' "${cmd}")"
+  teardown_test_repo
+done
+
+first_ok_cmds=(
+  'git push'
+  'git push && echo done'
+  'git push 2>&1 | tail -5'
+  $'# push the branch\ngit push -u origin main'
+  $'  # indented comment\n\ngit push'
+  'GIT_TRACE=1 git push'
+  'bash -lc "git push"'
+  'if git push; then echo ok; fi'
+)
+for cmd in "${first_ok_cmds[@]}"; do
+  setup_reviewed_repo
+  expect "${TEST_REPO}" "${cmd}" allow 0 "push is first and only, marker valid: allowed: $(printf '%q' "${cmd}")"
+  teardown_test_repo
+done
+
+# A refused compound must leave the skip marker for the separate retry.
+setup_test_repo
+echo "modified" > "${TEST_REPO}/file.txt"
+touch "${TEST_SKIP_MARKER}"
+expect_refused "${TEST_REPO}" 'git add . && git push' "skip marker present, compound push: refused"
+if [[ -f "${TEST_SKIP_MARKER}" ]]; then
+  pass "skip marker present, compound push: marker left for the retry"
+else
+  fail "skip marker present, compound push: marker was consumed"
+fi
+teardown_test_repo
+
+# Shell keywords are transparent: a push behind one is detected, while the
+# same words in prose before a push still demote it.
+setup_test_repo
+echo "modified" > "${TEST_REPO}/file.txt"
+expect "${TEST_REPO}" 'if git push; then echo ok; fi' deny 0 "push behind if: detected and denied (abstained before)"
+expect "${TEST_REPO}" 'for r in a b; do git push; done' deny 0 "push behind do: detected and denied (abstained before)"
+expect "${TEST_REPO}" 'git commit -m "docs should then git push"' abstain 0 "keyword in commit-message prose: still abstains"
+expect "${TEST_REPO}" 'echo do git push' abstain 0 "echo do git push: still abstains"
+teardown_test_repo
+
+# ============================================================
+echo ""
+echo "==> Uncommitted reviewed changes: a push sends commits, not the working tree"
+# ============================================================
+#
+# /codefix leaves its fixes uncommitted and the marker hashes the base
+# against the working tree, so a matching marker used to let the unfixed
+# commits go out. After a marker match the hook refuses while tracked files
+# differ from HEAD.
+
+setup_test_repo
+echo "bug" > "${TEST_REPO}/file.txt"
+git -C "${TEST_REPO}" commit -q -am "change with a bug"
+echo "fixed" > "${TEST_REPO}/file.txt"
+(cd "${TEST_REPO}" && codereview-marker hash) > "${TEST_MARKER}"
+run_hook_raw "${TEST_REPO}" "$(payload_for "git push")"
+if [[ "${HOOK_EC}" -eq 0 && "$(decision_of)" == "deny" && "$(reason_of)" == *"not committed"* ]]; then
+  pass "marker match, unstaged fix: denied as not committed"
+else
+  fail "marker match, unstaged fix: expected not-committed deny, got $(decision_of)/exit ${HOOK_EC}: $(reason_of)"
+fi
+if [[ "$(reason_of)" == *"file.txt"* ]]; then
+  pass "marker match, unstaged fix: reason names the file"
+else
+  fail "marker match, unstaged fix: reason does not name file.txt: $(reason_of)"
+fi
+git -C "${TEST_REPO}" add file.txt
+run_hook_raw "${TEST_REPO}" "$(payload_for "git push")"
+if [[ "$(decision_of)" == "deny" && "$(reason_of)" == *"not committed"* ]]; then
+  pass "marker match, staged-only fix: denied as not committed"
+else
+  fail "marker match, staged-only fix: expected not-committed deny, got $(decision_of): $(reason_of)"
+fi
+git -C "${TEST_REPO}" commit -q -m "fix"
+expect "${TEST_REPO}" "git push" allow 0 "fix committed: the same marker now allows the push"
+echo "scratch" > "${TEST_REPO}/notes.txt"
+expect "${TEST_REPO}" "git push" allow 0 "untracked file present: allowed (neither hashed nor pushed)"
+rm -f "${TEST_REPO}/notes.txt"
+teardown_test_repo
+
+setup_test_repo
+echo "v1" > "${TEST_REPO}/CODEREVIEW.md"
+git -C "${TEST_REPO}" add CODEREVIEW.md
+echo "reviewed" > "${TEST_REPO}/file.txt"
+git -C "${TEST_REPO}" commit -q -am "reviewed change"
+echo "v2" >> "${TEST_REPO}/CODEREVIEW.md"
+(cd "${TEST_REPO}" && codereview-marker hash) > "${TEST_MARKER}"
+expect "${TEST_REPO}" "git push" allow 0 "uncommitted review output file only: allowed"
+teardown_test_repo
+
+# The check fails closed: a marker script whose uncommitted subcommand
+# errors must not let the push through.
+FAKE_ROOT="${SCRATCH_NOGIT}/fakeroot"
+mkdir -p "${FAKE_ROOT}/hooks" "${FAKE_ROOT}/bin"
+cp "${HOOK}" "${FAKE_ROOT}/hooks/pre-push-codereview.sh"
+cat > "${FAKE_ROOT}/bin/codereview-marker" <<EOF
+#!/usr/bin/env bash
+if [[ "\${1:-}" == "uncommitted" ]]; then exit 1; fi
+exec "${REPO_DIR}/bin/codereview-marker" "\$@"
+EOF
+chmod +x "${FAKE_ROOT}/bin/codereview-marker"
+setup_reviewed_repo
+ec=0
+(cd "${TEST_REPO}" && printf '%s' "$(payload_for "git push")" | bash "${FAKE_ROOT}/hooks/pre-push-codereview.sh" >/dev/null 2>&1) || ec=$?
+if [[ "${ec}" -eq 2 ]]; then
+  pass "uncommitted check fails: hook exits 2 (fail closed)"
+else
+  fail "uncommitted check fails: expected exit 2, got ${ec}"
+fi
+teardown_test_repo
+
+# ============================================================
+echo ""
+echo "==> gh repo create --push: refused, it has no git push for the gate to see"
+# ============================================================
+
+setup_test_repo
+echo "modified" > "${TEST_REPO}/file.txt"
+for cmd in \
+  'gh repo create demo --private --source=. --push' \
+  'gh repo create demo --public --source . --remote origin --push' \
+  'cd proj && gh repo create demo --source=. --push'; do
+  run_hook_raw "${TEST_REPO}" "$(payload_for "${cmd}")"
+  if [[ "${HOOK_EC}" -eq 0 && "$(decision_of)" == "deny" && "$(reason_of)" == *"without --push"* ]]; then
+    pass "gh repo create --push: refused: ${cmd}"
+  else
+    fail "gh repo create --push: expected deny naming --push, got $(decision_of)/exit ${HOOK_EC}: ${cmd}"
+  fi
+done
+for cmd in \
+  'gh repo create demo --private --source=. --remote=origin' \
+  'echo gh repo create --push' \
+  'gh repo view --json name'; do
+  expect "${TEST_REPO}" "${cmd}" abstain 0 "gh without a create --push: passes through: ${cmd}"
+done
+teardown_test_repo
+run_hook_raw "${SCRATCH_NOGIT}" "$(payload_for 'gh repo create demo --private --source=. --push')"
+if [[ "$(decision_of)" == "deny" ]]; then
+  pass "gh repo create --push outside a repo: refused"
+else
+  fail "gh repo create --push outside a repo: expected deny, got $(decision_of)/exit ${HOOK_EC}"
+fi
+
+# ============================================================
+echo ""
+echo "==> Windows command shapes: CRLF, .exe interpreters, quoted drive paths"
+# ============================================================
+#
+# The native Windows jq writes CRLF and Git Bash strips only the final CR
+# from a command substitution, so a CR glues to a token ("push\r") on every
+# line but the last. The payload below carries the CRs in the JSON string
+# itself, which reproduces that input on every platform.
+
+setup_test_repo
+echo "modified" > "${TEST_REPO}/file.txt"
+expect "${TEST_REPO}" $'git push\r\necho done' deny 0 "CRLF command, push on the first line: detected and denied"
+expect "${TEST_REPO}" 'bash.exe -lc "git push"' deny 0 "bash.exe -lc: detected and denied"
+expect "${TEST_REPO}" 'pwsh.exe -Command "git push"' deny 0 "pwsh.exe -Command: detected and denied"
+expect "${TEST_REPO}" '& "C:\Program Files\Git\bin\bash.exe" -lc "git push"' deny 0 "quoted drive path to bash.exe: detected and denied"
+expect "${TEST_REPO}" '& C:/Windows/System32/cmd.exe /c "git push"' deny 0 "drive path to cmd.exe: detected and denied"
 teardown_test_repo
 
 # ============================================================

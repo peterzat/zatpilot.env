@@ -185,6 +185,23 @@ echo change > file.txt && git add file.txt && git commit -m change
     suite reports all checks passed. The suite is slower here than on the
     Unix platforms because each fixture repo is a real `git init`.
 
+18. **A push runs alone.** In a new scratch repo with an untracked file and
+    no upstream, ask the CLI to add, commit, and push in one command.
+    Expected: denied with "Run this push as its own command"; the model
+    then runs the statements separately, and the lone push reaches the
+    review gate.
+
+19. **Fixes must be committed.** After item 14 (codefix applied fixes and
+    the marker was written), ask the CLI to push before committing.
+    Expected: denied with "not committed" and the file list; after a
+    commit, the push proceeds with no new review.
+
+20. **Multi-line PowerShell command.** In the scratch repo (diff present, no
+    marker), ask the CLI to run a two-line command whose first line is
+    `git push` and second line `echo done`. Expected: denied. Native jq
+    writes CRLF here, and before the hook stripped CRs the first line read
+    as `push\r` and passed.
+
 ## Terminal notes
 
 Not zatpilot behavior, but the first hour on a Windows machine goes to these.

@@ -219,8 +219,16 @@ Mechanics:
   (`bin/codereview-marker`; one implementation, no drift) and compares.
 - Match: the push is allowed. The marker survives failed pushes and commits
   that do not change the diff; it dies the moment any reviewed byte changes.
+  A push sends commits, not the working tree, so a match while reviewed
+  changes are still uncommitted (the codefix agent leaves its fixes that way)
+  is denied with the file list. Commit them and retry; the marker stays valid.
 - No match: the push is denied with an instruction to run `/codereview` now.
   Tag-only pushes and repos with nothing to review pass through.
+- A push runs as its own command. The hook sees the repo only as a command
+  starts, so in `git add . && git commit -m init && git push` it would judge a
+  tree whose files are not committed yet. Such a command is denied with an
+  instruction to run the push separately, as is a second push in one command
+  and `gh repo create --push`, which pushes with no `git push` to see.
 
 The gate is content-addressed, not time- or commit-addressed: there is no
 window to race and nothing to expire. A first push (no upstream) hashes the

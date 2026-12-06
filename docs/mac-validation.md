@@ -111,5 +111,16 @@ echo change > file.txt && git add file.txt && git commit -m change
     in a small repo. Expected: a focused dependency review with the
     HEALTHY / WATCH / ACT verdict, no file writes.
 
+19. **A push runs alone.** In a new scratch repo with an untracked file and
+    no upstream, ask the CLI to add, commit, and push in one command.
+    Expected: denied with "Run this push as its own command"; the model
+    then runs the statements separately, and the lone push reaches the
+    review gate.
+
+20. **Fixes must be committed.** After item 10 (codefix applied fixes and the
+    marker was written), ask the CLI to push before committing. Expected:
+    denied with "not committed" and the file list; after a commit, the push
+    proceeds with no new review.
+
 When all items pass, record the CLI version tested (`copilot --version`) in
 the commit message that checks off the Mac criteria in SPEC.md.

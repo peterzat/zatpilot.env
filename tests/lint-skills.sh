@@ -190,6 +190,23 @@ has "${HOOK}" "two separate commands" "hook: bypass documented as two separate c
 has "${SKIP}" "separate command" "codereview-skip: documents the two-command form"
 has "${HOOK}" 'permissionDecision' "hook: emits Copilot decision JSON"
 has "${HOOK}" 'fromjson' "hook: double-parses toolArgs"
+
+# What a push sends: the hook sees the repo only as the command starts, and a
+# push sends commits, not the working tree. Each rule fails open if dropped,
+# and the push-first rule fails open if it moves below an exit that allows.
+has "${HOOK}" "as its own command" "hook: push-first deny reason coaches a separate command"
+has "${HOOK}" '"\$\{MARKER_BIN\}" uncommitted' "hook: refuses reviewed changes that are not committed"
+has bin/codereview-marker '^  uncommitted\)' "codereview-marker: uncommitted subcommand arm"
+has "${HOOK}" "without --push" "hook: refuses gh repo create --push"
+PF_LINE=$(line_of "${HOOK}" '^if ! push_is_alone_and_first')
+TAG_LINE=$(line_of "${HOOK}" '^if is_tag_only_push')
+REPO_LINE=$(line_of "${HOOK}" '^git rev-parse --show-toplevel')
+if [[ -n "${PF_LINE}" && -n "${TAG_LINE}" && -n "${REPO_LINE}" \
+      && "${PF_LINE}" -lt "${TAG_LINE}" && "${PF_LINE}" -lt "${REPO_LINE}" ]]; then
+  pass "hook: push-first check precedes the tag-only and not-a-repo exits"
+else
+  fail "hook: push-first check must precede the tag-only and not-a-repo exits (pf@${PF_LINE:-none} tag@${TAG_LINE:-none} repo@${REPO_LINE:-none})"
+fi
 has "${CR_AGENT}" "tests did" "codereview agent: marker requires stable tests"
 has "${CR_AGENT}" 'do not prefix with `bin/`' "codereview agent: marker script called bare"
 hasnt "${CR_AGENT}" 'bin/codereview-marker' "codereview agent: no path-prefixed marker calls"
@@ -477,6 +494,7 @@ fi
 has "${HOOK}" 'powershell' "hook: documents the Windows shell tool name"
 has "${HOOK}" 'norm//\\"' "hook: strips quotes before tokenizing"
 has "${HOOK}" '\.script' "hook: falls back past .command when the key differs"
+has "${HOOK}" "INVOKED_CMD//\\\$'\\\\r'/" "hook: strips the CRs native jq writes on Windows"
 
 # LF is not a preference here: a CR in a shebang or a heredoc delimiter
 # breaks the script on every platform, and Git for Windows checks out CRLF

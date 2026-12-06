@@ -67,18 +67,50 @@ failure.
 | Situation | Decision |
 |-----------|----------|
 | toolName is not a shell tool | abstain (silent exit 0) |
+| `gh repo create ... --push` | deny JSON; reason says to create without `--push`, then push |
 | Command is not a git push | abstain |
+| A statement before the push, or a second push in the command | deny JSON; reason says to run the push on its own; skip marker left in place |
 | Tag-only push | abstain (no code content to review) |
 | Not inside a git repository | abstain (not our concern) |
-| Nothing to review (empty diff vs base) | abstain, note on stderr |
 | Skip marker present | allow JSON; marker consumed |
-| Marker matches current diff hash | allow JSON; marker kept |
+| Nothing to review (empty diff vs base) | abstain, note on stderr |
+| Marker matches, but tracked files differ from HEAD | deny JSON listing the files; reason says to commit them |
+| Marker matches current diff hash, all committed | allow JSON; marker kept |
 | No valid marker | deny JSON; reason instructs running /codereview |
 | jq missing, marker tooling broken, toolArgs unparseable | stderr + exit 2 (fail closed) |
 
-The deny reason is shown to the model. It instructs running /codereview
+The rows run in this order. Each deny reason is shown to the model and is the
+coaching channel. The no-marker reason instructs running /codereview
 immediately, forbids offering the bypass, and states the bypass form
 (codereview-skip, then git push, as two separate commands).
+
+**Why a push must run alone.** The hook runs once, before the command, so it
+judges the repo as it stands when the command starts. In
+`git add . && git commit -m init && git push` the files are not committed yet,
+so in a new repo the diff reads as nothing to review and the commit exists by
+the time the push runs. The same holds for a merge, an edit plus
+`git commit -a`, a cd into another repo, or a `git init`. Full-line comments
+are not statements, and statements after the push cannot change what it
+sends, so both are fine. The push-first check runs before the tag-only and
+not-a-repo exits so neither can carry an earlier statement past it. The cost:
+the tokenizer strips quotes, so a command that only mentions a push after a
+separator in quoted text (`git commit -m "fix; git push later"`) is refused
+rather than reviewed. The reason says to move such text into a file.
+
+**Why committed changes matter.** The marker hashes the base against the
+working tree, but a push sends only commits. The codefix agent leaves its
+fixes uncommitted, so without this check a matching marker let the unfixed
+commits go out. After a match the hook runs `codereview-marker uncommitted`
+(tracked files that differ from HEAD, review output files excluded; untracked
+files are neither hashed nor pushed) and fails closed if that call fails.
+Committing does not change the hash, so the same marker then allows the push.
+
+**Windows command shapes.** Native jq on Windows writes CRLF, and Git Bash
+strips only the final CR of a command substitution, so the hook removes every
+CR before tokenizing; otherwise a push on any line but the last read as
+`push\r` and passed. Drive-letter paths (`C:\Program`, the first half of a
+quoted path with a space) are transparent prefixes like POSIX absolute paths,
+so `& "C:\Program Files\Git\bin\bash.exe" -lc "git push"` is detected.
 
 ### Marker flow
 
@@ -89,6 +121,7 @@ immediately, forbids offering the bypass, and states the bypass form
        (excluding CODEREVIEW.md, SECURITY.md, TESTING.md, SPEC.md)
 git push attempted
   -> hook recomputes the hash via the same script
+  -> match, reviewed changes uncommitted: deny until they are committed
   -> match: allow (marker kept; a failed network push needs no re-review)
   -> mismatch or missing: deny with instructions
 codereview-skip

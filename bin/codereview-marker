@@ -18,6 +18,17 @@ set -euo pipefail
 #   codereview-marker base       # print the review base (ref or empty-tree hash)
 #   codereview-marker path       # print marker file path to stdout
 #   codereview-marker skip-path  # print one-shot skip marker file path to stdout
+#   codereview-marker uncommitted
+#                                # print tracked files whose changes are not
+#                                # committed (review output files excluded)
+#
+# Uncommitted changes:
+#   The marker hashes the base against the working tree, but a push sends
+#   only commits. The pre-push hook calls `uncommitted` after the marker
+#   matches and refuses the push while it prints anything, so reviewed
+#   changes that were never committed (typically /codefix's fixes) cannot
+#   vouch for the unfixed commits that would go out. Untracked files are
+#   neither hashed nor pushed, so they are not listed.
 #
 # Exit codes:
 #   0  success
@@ -52,6 +63,8 @@ Usage:
   codereview-marker base       # print the review base (ref or empty-tree hash)
   codereview-marker path       # print marker file path to stdout
   codereview-marker skip-path  # print one-shot skip marker file path to stdout
+  codereview-marker uncommitted
+                               # print tracked files with uncommitted changes
 EOF
   exit 1
 }
@@ -105,6 +118,15 @@ resolve_base() {
   fi
 }
 
+# Tracked files that differ between HEAD (the empty tree on an unborn branch)
+# and the working tree, review output files excluded. Staged and unstaged
+# changes both count: neither is in a commit yet.
+list_uncommitted() {
+  local head
+  head=$(git rev-parse --verify --quiet HEAD) || head=$(git hash-object -t tree /dev/null)
+  git -c core.quotePath=false diff --name-only "${head}" -- "${EXCLUDES[@]}"
+}
+
 compute_hash() {
   local base
   base=$(resolve_base)
@@ -139,6 +161,10 @@ case "${1:-}" in
   skip-path)
     require_git
     skip_path
+    ;;
+  uncommitted)
+    require_git
+    list_uncommitted
     ;;
   *)
     usage

@@ -22,14 +22,20 @@ set -euo pipefail
 #   handling applies. Exit 2 is an unconditional deny (used only for
 #   infrastructure failure, where the gate cannot see what it guards).
 #
-# Decision contract:
+# Decision contract, in the order the checks run:
 #   toolName is not a shell tool            -> abstain (silent exit 0)
+#   gh repo create ... --push               -> deny JSON (push it separately)
 #   command is not a git push               -> abstain (silent exit 0)
+#   a statement before the push, or a
+#     second push in the same command       -> deny JSON (run it on its own);
+#                                              skip marker left in place
 #   tag-only push                           -> abstain (no code content)
 #   not inside a git repository             -> abstain (not our concern)
-#   nothing to review (empty diff)          -> abstain, note on stderr
 #   skip marker present                     -> allow JSON, marker consumed
-#   marker matches current diff hash        -> allow JSON, marker kept
+#   nothing to review (empty diff)          -> abstain, note on stderr
+#   marker matches, reviewed changes
+#     not committed                         -> deny JSON listing the files
+#   marker matches, all committed           -> allow JSON, marker kept
 #   no valid marker                         -> deny JSON with coaching text
 #   marker tooling broken, payload garbled  -> stderr + exit 2 (fail closed)
 #
@@ -55,8 +61,9 @@ set -euo pipefail
 # Any other --long or -short token is treated as a boolean flag or inline
 # --key=value and consumed as a single token.
 #
-# Compound commands ("git add . && git push") work because the walker keeps
-# looking for further "git" tokens after an earlier match fails. Before
+# Compound commands ("git add . && git push") are detected because the walker
+# keeps looking for further "git" tokens after an earlier match fails; the
+# push-first rule (push_is_alone_and_first) then refuses them. Before
 # splitting, the command string is normalized (see _normalize_ops) so shell
 # statement separators, control operators, and grouping parens (newline,
 # ; && || | & and "(" ")") become standalone tokens. Without this, a
@@ -99,79 +106,157 @@ _normalize_ops() {
   printf '%s' "${norm}"
 }
 
-# Print, one per line, the token index of the "push" subcommand for each
-# genuine command-position git-push invocation; empty output means no push.
-# This is the single source of the push-detection walk: both is_git_push and
-# is_tag_only_push consume it, so the command-position rule and the git-level
-# option handling live in exactly one place and cannot drift apart.
+# Tokenize a command for detection into the global array _T (see
+# _normalize_ops). The walks below all read _T, so they see the same tokens.
+_tokenize() {
+  _T=()
+  # shellcheck disable=SC2206
+  read -ra _T <<< "$(_normalize_ops "$1")"
+}
+
+# If _T[i] is in command position, print the index where its statement
+# starts and return 0; otherwise return 1.
 #
-# A "git" token counts as a command only if it is in command position: first,
-# after a shell operator, or preceded only by transparent prefix tokens
-# (VAR=value assignments, the prefix words env/command/exec/nohup/time/sudo/
-# builtin/xargs, arg-taking process wrappers such as nice/ionice/setsid/
-# stdbuf/caffeinate and the coreutils duration wrapper, shell binaries that
-# wrap a command string (bash/sh/pwsh/powershell/cmd, bare or with a path or
-# .exe suffix), pure numeric or duration tokens like "60" or "5s" that are
-# wrapper arguments, and option tokens starting with "-" or an absolute
-# path). So "echo git push" and "echo 5 git push" are
-# not misread as pushes, while "env git push", "command git push",
-# "GIT_TRACE=1 git push", and "nice -n 10 git push" still gate. Bias stays
-# toward over-detection.
+# A token is in command position if it is first, follows a shell operator,
+# or is preceded only by transparent prefix tokens: VAR=value assignments;
+# the prefix words env/command/exec/nohup/time/sudo/builtin/xargs; arg-taking
+# process wrappers such as nice/ionice/setsid/stdbuf/caffeinate and the
+# coreutils duration wrapper; the shell keywords if/then/else/elif/do/while/
+# until; shell binaries that wrap a command string (bash/sh/pwsh/powershell/
+# cmd, bare, with a POSIX or Windows path, or with an .exe suffix); absolute
+# paths, including Windows drive paths such as C:\Program (the first half of
+# a quoted path with a space); pure numeric or duration tokens like "60" or
+# "5s" that are wrapper arguments; and option tokens starting with "-". So
+# "echo git push", "echo 5 git push", and prose such as "docs should then git
+# push" are not misread as pushes, while "env git push", "GIT_TRACE=1 git
+# push", "nice -n 10 git push", "if git push; then", and "for r in a b; do git
+# push; done" still gate. A keyword reaches a push only when it follows an
+# operator itself, which is when the shell would run it. Bias stays toward
+# over-detection.
 # _normalize_ops has already promoted operators to standalone tokens even when
 # the user wrote them tight-packed ("cmd1;git push"), across newlines, or in a
 # subshell "(git push)".
-_push_subcommand_indices() {
-  local -a t
-  # shellcheck disable=SC2206
-  read -ra t <<< "$(_normalize_ops "$1")"
-  local n=${#t[@]} i=0
+_stmt_start() {
+  local p=$(( $1 - 1 ))
+  while (( p >= 0 )); do
+    case "${_T[p]}" in
+      "&&"|"||"|";"|"|"|"&"|"("|"{"|"!") break ;;
+      env|command|exec|nohup|time|sudo|builtin|xargs|nice|ionice|setsid|stdbuf|caffeinate|timeout) ;;
+      if|then|else|elif|do|while|until) ;;
+      bash|sh|zsh|ksh|dash|pwsh|powershell|cmd) ;;
+      # *sh.exe also covers bash.exe, zsh.exe, and pwsh.exe.
+      *sh.exe|*powershell.exe|*cmd.exe|*/bash|*/sh|*/pwsh|*\\bash|*\\sh|*\\pwsh) ;;
+      /*|[A-Za-z]:[\\/]*) ;;
+      -*) ;;
+      *)
+        if [[ ! "${_T[p]}" =~ ^[A-Za-z_][A-Za-z0-9_]*= && ! "${_T[p]}" =~ ^[0-9]+[smhd]?$ ]]; then
+          return 1
+        fi ;;
+    esac
+    p=$((p - 1))
+  done
+  printf '%s\n' "$((p + 1))"
+}
+
+# Print, one per line, "<statement-start> <push-token-index>" for each genuine
+# command-position git-push invocation; empty output means no push. This is
+# the single source of the push-detection walk: every check below consumes
+# it, so the command-position rule and the git-level option handling live in
+# exactly one place and cannot drift apart.
+_push_invocations() {
+  _tokenize "$1"
+  local n=${#_T[@]} i=0 j start
   while (( i < n )); do
-    if [[ "${t[i]}" != "git" ]]; then i=$((i + 1)); continue; fi
-    # Command-position check: walk backwards over transparent prefix tokens
-    # until an operator or start of string (command position) or any other
-    # word (not a command; "echo git push"). Pure numeric or duration tokens
-    # are transparent too (arguments of duration/priority wrappers); a
-    # regular word before them still demotes the git token, so
-    # "echo 5 git push" stops at "echo".
-    local p=$((i - 1)) cmdpos=1
-    while (( p >= 0 )); do
-      case "${t[p]}" in
-        "&&"|"||"|";"|"|"|"&"|"("|"{"|"!") break ;;
-        env|command|exec|nohup|time|sudo|builtin|xargs|nice|ionice|setsid|stdbuf|caffeinate|timeout) p=$((p - 1)) ;;
-        bash|sh|zsh|ksh|dash|pwsh|powershell|cmd) p=$((p - 1)) ;;
-        *bash.exe|*sh.exe|*pwsh.exe|*powershell.exe|*cmd.exe|*/bash|*/sh|*/pwsh) p=$((p - 1)) ;;
-        /*) p=$((p - 1)) ;;
-        -*) p=$((p - 1)) ;;
-        *)
-          if [[ "${t[p]}" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]]; then p=$((p - 1))
-          elif [[ "${t[p]}" =~ ^[0-9]+[smhd]?$ ]]; then p=$((p - 1))
-          else cmdpos=0; break; fi ;;
-      esac
-    done
-    if (( cmdpos == 0 )); then i=$((i + 1)); continue; fi
-    # Skip git-level options to reach the subcommand. The listed options take
-    # a separate-space argument (consume two tokens); any other -short/--long
-    # is a boolean flag or inline --key=value (one token).
-    local j=$((i + 1))
-    while (( j < n )); do
-      case "${t[j]}" in
-        -C|-c|--git-dir|--work-tree|--namespace|--exec-path|--super-prefix|--config-env)
-          j=$((j + 2)) ;;
-        --*|-*)
-          j=$((j + 1)) ;;
-        push)
-          printf '%s\n' "$j"; break ;;
-        *)
-          # Other subcommand (add, commit, status, ...): not a push.
-          break ;;
-      esac
-    done
+    if [[ "${_T[i]}" == "git" ]] && start=$(_stmt_start "${i}"); then
+      # Skip git-level options to reach the subcommand. The listed options
+      # take a separate-space argument (consume two tokens); any other
+      # -short/--long is a boolean flag or inline --key=value (one token).
+      j=$((i + 1))
+      while (( j < n )); do
+        case "${_T[j]}" in
+          -C|-c|--git-dir|--work-tree|--namespace|--exec-path|--super-prefix|--config-env)
+            j=$((j + 2)) ;;
+          --*|-*)
+            j=$((j + 1)) ;;
+          push)
+            printf '%s %s\n' "${start}" "${j}"; break ;;
+          *)
+            # Other subcommand (add, commit, status, ...): not a push.
+            break ;;
+        esac
+      done
+    fi
     i=$((i + 1))
   done
 }
 
+# The "push" token index of each invocation, for callers that need only that.
+_push_subcommand_indices() {
+  _push_invocations "$1" | sed -n 's/^[0-9]* //p'
+}
+
 is_git_push() {
   if [[ -n "$(_push_subcommand_indices "$1")" ]]; then return 0; fi
+  return 1
+}
+
+# Drop full-line comments. A comment runs nothing, so a commented push block
+# ("# push the branch", then the push) still has the push first. Used only by
+# the push-first rule: detection reads the full text, so a push hidden on a
+# "#" line inside a multi-line quoted string is still seen, and if this strip
+# removes a push the rule counts too few and refuses.
+_strip_comment_lines() {
+  printf '%s\n' "$1" | sed -e '/^[[:space:]]*#/d'
+}
+
+# The hook runs once, before the command, so it can vouch only for the repo
+# as it stands at that moment. Anything an earlier statement does is
+# invisible to it: a commit of untracked files, a merge, an edit plus
+# `git commit -a`, a cd into another repo, or a git init. So a push must be
+# the command's first statement and its only push. Statements after it
+# cannot change what it sends.
+push_is_alone_and_first() {
+  local cmd inv count=0 first="" s _p
+  cmd=$(_strip_comment_lines "$1")
+  inv=$(_push_invocations "${cmd}")
+  while read -r s _p; do
+    [[ -n "${s}" ]] || continue
+    count=$((count + 1))
+    [[ -n "${first}" ]] || first="${s}"
+  done <<< "${inv}"
+  (( count == 1 )) || return 1
+  _tokenize "${cmd}"
+  local k=0
+  while (( k < first )); do
+    case "${_T[k]}" in
+      "&&"|"||"|";"|"|"|"&"|"("|"{"|"!") ;;
+      *) return 1 ;;
+    esac
+    k=$((k + 1))
+  done
+  return 0
+}
+
+# `gh repo create --push` pushes with no git token for the walk to see. It is
+# refused outright: creating the repo without --push and then pushing in a
+# command of its own routes the push through the gate.
+is_gh_repo_create_push() {
+  _tokenize "$1"
+  local n=${#_T[@]} i=0 k
+  while (( i + 2 < n )); do
+    if [[ "${_T[i]}" == "gh" && "${_T[i+1]}" == "repo" && "${_T[i+2]}" == "create" ]] \
+        && _stmt_start "${i}" >/dev/null; then
+      k=$((i + 3))
+      while (( k < n )); do
+        case "${_T[k]}" in
+          "&&"|"||"|";"|"|"|"&"|"("|")"|"{"|"}"|"!") break ;;
+          --push|--push=*) return 0 ;;
+        esac
+        k=$((k + 1))
+      done
+    fi
+    i=$((i + 1))
+  done
   return 1
 }
 
@@ -289,8 +374,28 @@ if ! INVOKED_CMD=$(printf '%s' "${HOOK_INPUT}" | jq -r '
   exit 2
 fi
 
+# The native Windows jq writes CRLF, and Git Bash strips only the final CR
+# from a command substitution. A CR left inside a multi-line command glues to
+# its token ("push\r"), the walker never sees a bare "push", and a push on
+# any line but the last skips the gate. jq on Linux and macOS emits none.
+INVOKED_CMD="${INVOKED_CMD//$'\r'/}"
+
+if is_gh_repo_create_push "${INVOKED_CMD}"; then
+  emit_deny "gh repo create --push sends commits that the pre-push gate never sees. Create the repository without --push (for example gh repo create <name> --private --source=. --remote=origin), then run git push as its own command so the gate can check it."
+  exit 0
+fi
+
 # Pass through anything that is not a git push invocation.
 if ! is_git_push "${INVOKED_CMD}"; then
+  exit 0
+fi
+
+# This comes before every exit that lets a push through (tag-only, not a
+# repo, skip marker, nothing to review), so none of them can carry an earlier
+# statement past it. A refused command leaves the skip marker in place for
+# the separate retry.
+if ! push_is_alone_and_first "${INVOKED_CMD}"; then
+  emit_deny "Run this push as its own command. The gate checks the repo as it stands when a command starts, so it cannot vouch for anything an earlier statement in the same command does (a commit, a git init, a cd), and it judges one push per command. Run the other statements first, then run the push in a separate call with nothing before it; any /codereview it needs is checked then. If the command only mentions a push inside quoted text, such as a commit message, move that text to a file and pass the file (git commit -F <file>)."
   exit 0
 fi
 
@@ -369,10 +474,25 @@ fi
 if [[ -f "${MARKER}" ]]; then
   STORED_HASH=$(cat "${MARKER}")
   if [[ "${STORED_HASH}" == "${DIFF_HASH}" ]]; then
-    # Codereview passed for this exact diff; allow the push. The marker is
-    # kept so a failed push (network error, remote rejection) does not
-    # force a full re-review. The marker is content-addressed by diff
-    # hash, so a stale marker for an old diff is harmless.
+    # The marker covers the base against the working tree, but a push sends
+    # only commits. Reviewed changes that were never committed (typically
+    # /codefix's fixes) would let the unfixed commits through, so refuse
+    # until they are committed. Fail closed if the check itself fails.
+    if ! UNCOMMITTED=$("${MARKER_BIN}" uncommitted 2>/dev/null); then
+      echo "Pre-push gate: codereview-marker uncommitted failed." >&2
+      echo "Refusing to push. Investigate, then retry." >&2
+      exit 2
+    fi
+    if [[ -n "${UNCOMMITTED}" ]]; then
+      FILES=$(printf '%s\n' "${UNCOMMITTED}" | head -20 | paste -sd ',' - | sed 's/,/, /g')
+      emit_deny "/codereview passed for this diff, but these reviewed changes are not committed, so the push would send the commits without them: ${FILES}. Commit them, then retry the push; the review covers them, so the marker stays valid. If they should not ship, stash them and run /codereview again."
+      exit 0
+    fi
+    # Codereview passed for this exact diff, all of it committed; allow the
+    # push. The marker is kept so a failed push (network error, remote
+    # rejection) does not force a full re-review. The marker is
+    # content-addressed by diff hash, so a stale marker for an old diff is
+    # harmless.
     emit_allow "Codereview passed for this exact diff (marker match)."
     exit 0
   fi

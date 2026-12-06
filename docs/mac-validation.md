@@ -122,5 +122,15 @@ echo change > file.txt && git add file.txt && git commit -m change
     denied with "not committed" and the file list; after a commit, the push
     proceeds with no new review.
 
+21. **Per-agent model and reasoning effort.** In a scratch repo, copy the
+    architect agent into `.github/agents/` and add a `model:` line naming a
+    model from `/model` that differs from the session's, plus a reasoning
+    effort line, first spelled `reasoningEffort: high`, then
+    `reasoning-effort: high`. Dispatch it each time. Record which model ran,
+    whether the effort setting changed anything visible, and whether an
+    unrecognized key is ignored or keeps the agent from loading (a silent
+    failure if it drops the agent from `/agent`). No zatpilot agent adopts
+    either field until this item passes.
+
 When all items pass, record the CLI version tested (`copilot --version`) in
 the commit message that checks off the Mac criteria in SPEC.md.

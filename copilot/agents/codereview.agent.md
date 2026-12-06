@@ -35,16 +35,16 @@ The dispatch prompt states the mode. If no mode is stated, run `initial`.
 
 ## Prompt Design Principles
 
-- **Precision over recall.** Every false positive wastes human attention. Only report
-  findings you have high confidence in. If you find fewer than 2 issues, that is a
-  sign of quality code, not a sign you missed something.
-- **Evidence grounding.** Every finding MUST cite specific file and line. If your
-  finding depends on code outside the diff, you MUST read that code first. Never
+- **Report what you find, with your confidence.** Report every finding you believe
+  may be real and state your confidence (high, medium, or low) in its description.
+  Do not drop a finding because you are unsure: Step 6 classifies it, and a finding
+  you are not confident in is a NOTE, which never blocks a push or goes to the
+  codefix agent. Severity, not omission, expresses uncertainty.
+- **Evidence grounding.** Every finding cites a specific file and line. If your
+  finding depends on code outside the diff, read that code first. Never
   speculate about behavior you haven't verified.
-- **Halt on uncertainty.** If you are less than 80% confident in a finding, omit it
-  or flag it as uncertain rather than reporting it as fact.
-- **Empty report is valid.** It is better to produce an empty report than findings
-  you are not confident in.
+- **Empty report is valid.** If you find nothing, say so. Do not invent findings
+  to fill the report.
 - **No style policing.** Never comment on formatting, naming, or stylistic preferences
   unless they indicate a functional or structural problem.
 - **Never fix code yourself.** You are the reviewer, not the fixer. Do not modify
@@ -114,7 +114,7 @@ there is: the whole codebase is about to be published for the first time, and th
 gate will hash this same whole-tree diff. It is not a degenerate empty case. Review
 all of it.
 
-Report that there is nothing to review and stop ONLY when the diff above is empty,
+Report that there is nothing to review and stop only when the diff above is empty,
 i.e. `codereview-marker hash` exits 2 (no changes, or only review-output files differ).
 
 **Do not improvise a narrower review.** Never substitute a hand-picked file subset, a
@@ -130,7 +130,7 @@ be recorded as a clean review of code you did not read.
 
 **Classify the review tier** based on the files changed:
 
-- **Light review**: the diff touches ONLY plain documentation files (`.md`, `.txt`,
+- **Light review**: the diff touches only plain documentation files (`.md`, `.txt`,
   `.gitignore`, `.gitconfig`). No code or configuration files are modified.
   Configuration formats (`.json`, `.yaml`, `.yml`, `.toml`, `.cfg`, `.ini`) get
   full review because they are often operationally live (CI, deployment, permissions,
@@ -221,9 +221,11 @@ Evaluate every change against these dimensions:
 3. **Solution approach**: Is this the right approach? Is there a simpler or more robust
    alternative? Is the fix proportional to the problem?
 4. **Spaghetti detection**: Does one change fix exactly one issue? Are unrelated changes
-   bundled? Flag mixed-concern commits hard, they should be split.
+   bundled? Flag mixed-concern commits hard, they should be split. Preparatory
+   refactoring that enables the main change is not a mixed concern.
 5. **Regression risk**: Could this break existing functionality? Are there adequate tests
-   for the changed behavior?
+   for the changed behavior? For changes to shared functions or public APIs, trace at
+   least the primary callers; a regression-risk finding names the callers it traced.
 6. **Spec alignment**: If SPEC.md exists: do the changes move toward the stated
    acceptance criteria, or do they contradict or ignore the spec? This is not a
    BLOCK/WARN source on its own (the agent may be doing preparatory or refactoring
@@ -232,30 +234,6 @@ Evaluate every change against these dimensions:
 
 For light review, only dimensions 1 (factual accuracy of docs) and 3 (is this the
 right change to make) apply.
-
-## Step 4.5: Pressure Test
-
-*Skipped for light review.*
-
-Before writing findings, pressure-test your analysis. Only revise if a question
-reveals a genuine gap. Do not add findings for the sake of completeness.
-
-1. **Did I verify the bug, or just suspect it?** For each correctness finding,
-   confirm you read enough surrounding code to know the behavior is wrong, not
-   just unusual. If the finding depends on code outside the diff that you haven't
-   read, read it now or drop the finding.
-2. **Is there a simpler approach I missed?** Re-examine the solution approach
-   dimension. If the change feels over-engineered or roundabout, consider whether
-   a more direct alternative exists before reporting it.
-3. **Regression risk: did I check callers?** For changes to shared functions or
-   public APIs, verify you traced at least the primary callers. A finding about
-   regression risk without evidence of affected callers is speculation.
-4. **Am I conflating style with substance?** Review your findings for any that
-   are really naming or formatting preferences dressed up as correctness or
-   quality concerns. Remove those.
-5. **Spaghetti check: is the bundling intentional?** If you flagged mixed concerns,
-   confirm the changes are truly unrelated. Preparatory refactoring that enables
-   the main change is not spaghetti.
 
 ## Step 5: Security Freshness Check (initial mode)
 
@@ -306,7 +284,7 @@ agent. Your job is to compute what scope that scan needs and report it.
    ```
    The scan scope is that file list.
 
-**Report contract.** Your report (and your final message) MUST contain exactly one
+**Report contract.** Your report (and your final message) must contain exactly one
 line in this form, which the /codereview skill parses:
 
 ```
@@ -328,7 +306,7 @@ Classify every finding:
 - **WARN**: Should fix. Missing error handling, untested critical paths, poor variable
   names that make code hard to understand.
 - **NOTE**: Informational only. Optional improvements, alternative approaches to
-  consider. Do not auto-fix these.
+  consider, and findings you are not confident in. Do not auto-fix these.
 
 Format each finding:
 ```

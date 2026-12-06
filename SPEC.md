@@ -48,15 +48,15 @@ machinery the course does not need.
   comment lists each new outcome (statement before a push, a second push,
   uncommitted reviewed changes, `gh repo create --push`), and both match
   the hook's behavior.
-- [ ] The codereview and security agents no longer tell the model to omit
+- [x] The codereview and security agents no longer tell the model to omit
   findings below a confidence threshold. Each finding states its confidence,
   and an uncertain finding is reported as a NOTE, which never blocks a push
   or goes to /codefix. The lint pins the new rule in both agents.
-- [ ] The codereview agent's Step 4.5, the security agent's Step 3.5, and
+- [x] The codereview agent's Step 4.5, the security agent's Step 3.5, and
   the architect agent's Step 3.5 re-check passes are gone, and each
   standard they enforced is stated in the step where findings are made.
   /spec's pressure test and /tester design's pre-apply checklist remain.
-- [ ] No agent or skill file uses capitalized MUST, NEVER, ALWAYS, or ONLY
+- [x] No agent or skill file uses capitalized MUST, NEVER, ALWAYS, or ONLY
   as emphasis, enforced by the lint. The /spec proposal's line cap and
   /tester design's greenfield line cap with its percentage arithmetic are
   gone, and the tester agent records an uncertainty it would have asked
@@ -71,7 +71,7 @@ machinery the course does not need.
   present re-check passes as the substitute for effort control, and the
   Philosophy section has a paragraph on re-baselining for each model
   generation and one on bounding a strong model rather than propping it up.
-- [ ] docs/mac-validation.md and docs/windows-validation.md each have an
+- [x] docs/mac-validation.md and docs/windows-validation.md each have an
   item checking whether a custom agent's `model:` and reasoning-effort
   frontmatter take effect in the live CLI, and which key spelling is
   accepted. No agent file adopts either field in this turn.
@@ -145,4 +145,4 @@ carried criteria need a live Windows session, which follows this push.
 *Prior spec (2026-09-21): Windows 11 support, 11 of 13 criteria met; the two
 live-session criteria are carried into this spec unchanged.*
 
-<!-- SPEC_META: {"date":"2026-12-06","title":"Refresh from zat.env v1.5 and v1.6","criteria_total":16,"criteria_met":7} -->
+<!-- SPEC_META: {"date":"2026-12-06","title":"Refresh from zat.env v1.5 and v1.6","criteria_total":16,"criteria_met":11} -->

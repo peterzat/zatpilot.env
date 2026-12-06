@@ -152,8 +152,30 @@ has "${CR_AGENT}" "empty-tree case, NOT \"nothing to review" "codereview agent: 
 has "${CR_AGENT}" "Do not improvise a narrower review" "codereview agent: anti-shortcut guard"
 has "${CR_AGENT}" "re-report at original severity" "codereview agent: severity carry-forward"
 has "${CR_AGENT}" "downgrade to NOTE" "codereview agent: accepted-risk downgrade is human-gated"
-has "${CR_AGENT}" "Pressure Test" "codereview agent: pressure-test step present"
-has "${SEC_AGENT}" "Pressure Test" "security agent: pressure-test step present"
+# Report with confidence, filter by severity. A review prompt that says to
+# report only high-confidence issues makes current models report less; an
+# uncertain finding is a NOTE instead of an omission.
+for f in "${CR_AGENT}" "${SEC_AGENT}"; do
+  base=$(basename "${f}")
+  has "${f}" "Severity, not omission, expresses uncertainty" "${base}: reports findings with a stated confidence"
+  hasnt "${f}" "80% confident|Halt on uncertainty" "${base}: no confidence threshold for omitting findings"
+  has "${f}" "findings you are not confident in" "${base}: uncertain findings are NOTEs"
+done
+
+# No separate re-check pass: current models verify their own reasoning, and
+# an explicit re-check over-verifies. The standards those passes enforced
+# live where findings are made.
+ARCH_AGENT="${AGENTS_DIR}/architect.agent.md"
+for f in "${CR_AGENT}" "${SEC_AGENT}" "${ARCH_AGENT}"; do
+  hasnt "${f}" "Pressure Test" "$(basename "${f}"): no re-check pass"
+done
+has "${CR_AGENT}" "names the callers it traced" "codereview agent: regression findings trace callers"
+has "${CR_AGENT}" "Preparatory" "codereview agent: preparatory refactoring is not a mixed concern"
+has "${SEC_AGENT}" "traced through code you have read" "security agent: attack vector is a traced path"
+has "${SEC_AGENT}" "Requires a reachable attack" "security agent: BLOCK needs a reachable vector"
+has "${SEC_AGENT}" "^### Coverage" "security agent: SECURITY.md records coverage"
+has "${SEC_AGENT}" "do not run the suites" "security agent: scans code, runs no suites"
+has "${ARCH_AGENT}" "^### What counts as a finding" "architect agent: calibration rules apply while evaluating"
 has "${SEC_AGENT}" "never reproduce the" "security agent: secret redaction rule"
 has "${SEC_AGENT}" "Do not re-flag accepted risks" "security agent: accepted-risk suppression"
 
@@ -303,6 +325,13 @@ for f in "${STYLE_SCOPE[@]}"; do
   hasnt "$f" "${EMDASH}" "${base}: no em-dashes"
 done
 
+# Prompts state rules at normal volume. Current models follow instructions
+# literally, so capitalized emphasis over-applies instead of sitting idle.
+# The word-boundary groups avoid \b, which BSD grep does not promise.
+while IFS= read -r f; do
+  hasnt "$f" '(^|[^A-Za-z])(MUST|NEVER|ALWAYS|ONLY)([^A-Za-z]|$)' "$(basename "$(dirname "$f")")/$(basename "$f"): no capitalized emphasis"
+done < <(find copilot -type f -name '*.md' 2>/dev/null | sort)
+
 # ============================================================
 echo ""
 echo "==> 9. Skill frontmatter and trampoline contracts"
@@ -373,6 +402,13 @@ ARCH_SKILL="${SKILLS_DIR}/architect/SKILL.md"
 TESTER_AGENT="${AGENTS_DIR}/tester.agent.md"
 ARCH_AGENT="${AGENTS_DIR}/architect.agent.md"
 BACKLOG_SCRIPT="bin/spec-backlog-apply"
+
+# Design checklists shape what gets written, so they stay; numeric caps and
+# questions an isolated agent cannot ask do not.
+has "${SPEC_SKILL}" '^## Step 3\.5: Pressure Test' "spec: pressure test kept"
+hasnt "${SPEC_SKILL}" 'under [0-9]+ lines' "spec: proposal sized by content, not a line cap"
+hasnt "${TESTER_AGENT}" 'soft cap|ask rather than assume' "tester agent: no line-cap arithmetic, no question it cannot ask"
+has "${TESTER_AGENT}" 'report it as a NOTE that says so' "tester agent: uncertainty recorded as a NOTE"
 
 # Spec mode router and guards.
 has "${SPEC_SKILL}" 'Wins over every other branch' "spec: plan keyword wins routing"

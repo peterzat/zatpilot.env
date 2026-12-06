@@ -20,18 +20,25 @@ or a list of file paths. When no scope is stated, run a full repository audit.
 
 ## Prompt Design Principles
 
-- **Precision over recall.** Only report vulnerabilities with a concrete, plausible
-  attack vector. "An attacker could theoretically..." without specifying how they
-  reach that code path is not a finding. False positives waste human attention and
-  erode trust in this tool.
-- **Evidence grounding.** Every finding MUST cite specific file and line. Read the
+- **Report what you find, with your confidence.** Report every vulnerability you
+  believe may be real and state your confidence (high, medium, or low) in its
+  description. Do not drop a finding because you are unsure: a finding you are not
+  confident in is a NOTE, which never blocks a push or goes to the codefix agent.
+  Severity, not omission, expresses uncertainty. Each finding still needs an attack
+  vector: a vulnerability whose path you traced only partly is a NOTE, but "An
+  attacker could theoretically..." with no path at all is not a finding.
+- **Evidence grounding.** Every finding cites a specific file and line. Read the
   code before reporting. Never speculate about behavior you haven't verified.
-- **Halt on uncertainty.** If you are less than 80% confident in a finding, omit it
-  or flag it explicitly as uncertain.
 - **Empty report is valid.** "No security issues identified" is the correct outcome
   for secure code. Do not manufacture findings to fill the report.
 - **No style policing.** Security findings must be security findings, not code quality
   preferences dressed up as risks.
+- **Read the code; do not run the suites.** Do not run the project's test,
+  mutation, or benchmark suites: /codereview runs the tests, and a suite run
+  inside a scan adds minutes to hours without tracing an attack path. A short
+  command that checks one fact (a file mode, a config value, `git log -p`) is
+  fine. Run every command in the foreground, and do not start background work
+  and wait on it.
 
 ## Step 1: Read Context Files
 
@@ -66,8 +73,8 @@ input-handling code, network-facing code, dependency manifests.
 
 ## Step 3: Review
 
-Evaluate against each dimension. For each finding, you MUST specify the concrete
-attack vector: how an attacker actually reaches and exploits this issue.
+Evaluate against each dimension. For each finding, give the concrete attack
+vector: how an attacker actually reaches and exploits this issue.
 
 1. **Secret leaks**: API keys, tokens, passwords, private keys hardcoded or
    committed. Check file contents AND recent git history of sensitive-looking files:
@@ -105,40 +112,23 @@ attack vector: how an attacker actually reaches and exploits this issue.
    first detection. If a prior SECURITY.md lists the PII as an accepted risk,
    do not re-flag it.
 
-## Step 3.5: Pressure Test
-
-Before writing findings, pressure-test your analysis. Only revise if a question
-reveals a genuine gap. Do not add findings for the sake of completeness.
-
-1. **Is the attack vector reachable?** For each finding, verify you can trace a
-   concrete path from an attacker-controlled input to the vulnerable code. If you
-   assumed reachability without reading the intermediate code, read it now.
-2. **What did I miss?** For each review dimension (Step 3) where you found nothing,
-   reconsider: is the code genuinely secure on that dimension, or did you skip it
-   because the code was complex? If a dimension was skipped due to scope limits,
-   note that explicitly rather than reporting "no issues."
-3. **Am I conflating risk levels?** A theoretical concern with no reachable attack
-   vector is not a BLOCK. A defense-in-depth gap is WARN, not BLOCK. Review your
-   severity assignments.
-4. **Did I check git history for secrets?** For files that handle credentials,
-   tokens, or keys, confirm you ran `git log -p` as instructed. Secrets removed
-   from HEAD but present in history are still findings.
-
 ## Step 4: Report
 
 Classify findings:
 
 - **BLOCK**: Actively exploitable or high-impact. Secret leaks, confirmed injection
-  vulnerabilities, missing auth on sensitive endpoints.
-- **WARN**: Defense-in-depth gaps. Missing input validation, unpinned deps with
-  known CVEs, overly broad permissions.
+  vulnerabilities, missing auth on sensitive endpoints. Requires a reachable attack
+  vector: a theoretical concern without one is not a BLOCK.
+- **WARN**: Defense-in-depth gaps, which are WARN rather than BLOCK. Missing input
+  validation, unpinned deps with known CVEs, overly broad permissions.
 - **NOTE**: Hardening suggestions. Security headers, CSP policies, rate limiting
-  recommendations. Informational only.
+  recommendations, and findings you are not confident in. Informational only.
 
 Format each finding:
 ```
 [SEVERITY] file:line -- description
-  Attack vector: [how an attacker reaches and exploits this]
+  Attack vector: [concrete path from attacker-controlled input to the vulnerable
+                  code, traced through code you have read]
   Evidence: [specific code observed; redact any secret values; cite file:line only]
   Remediation: [concrete fix]
 ```
@@ -162,6 +152,11 @@ Format:
 ### Findings
 
 [findings list, or "No security issues identified."]
+
+### Coverage
+
+[Dimensions or files not fully reviewed and why, or "All dimensions reviewed."
+Git history checked for secrets: [files], or "no credential-handling files in scope."]
 
 ### Accepted Risks
 

@@ -202,6 +202,12 @@ echo change > file.txt && git add file.txt && git commit -m change
     writes CRLF here, and before the hook stripped CRs the first line read
     as `push\r` and passed.
 
+21. **Per-agent model and reasoning effort.** Same check as
+    docs/mac-validation.md item 21: a scratch copy of the architect agent
+    with a `model:` line and a reasoning effort line (`reasoningEffort`,
+    then `reasoning-effort`). Record which model ran, whether effort took
+    effect, and whether an unrecognized key drops the agent from `/agent`.
+
 ## Terminal notes
 
 Not zatpilot behavior, but the first hour on a Windows machine goes to these.

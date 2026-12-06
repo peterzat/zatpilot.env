@@ -320,11 +320,17 @@ The implement phase (turn loop step 3) has a dial:
 Whatever the dial, the sequence is fixed: the spec exists before
 implementation starts, and the gate runs before anything reaches the remote.
 
-**Model choice.** There is no per-role reasoning-effort control in this
-harness. Pick a strong reasoning model for the session (`/model`), set the
-plan-mode model with `/model plan`, and rely on the explicit pressure-test
-steps built into spec, codereview, security, tester, and architect; they force
-the deliberate second pass that effort knobs otherwise buy.
+**Model choice.** Pick a strong reasoning model for the session (`/model`)
+and set the plan-mode model with `/model plan`; the agents inherit it. The
+review agents have no separate re-check pass. Current frontier models check
+their own reasoning without being told to, and an explicit "now re-check your
+findings" step makes them over-verify with no gain in quality, so each review
+agent states its evidence, severity, and coverage rules in the step where
+findings are made. The design checklists in /spec (the pressure test) and
+/tester design (the pre-apply checklist) stay, because they shape what gets
+written rather than re-checking it. Whether the CLI honors a per-agent model
+or reasoning-effort setting is a validation item
+([docs/mac-validation.md](docs/mac-validation.md)), not yet relied on.
 
 ## Coding practices
 
@@ -408,8 +414,10 @@ in the downstream project.
 Named failure modes this system is built to avoid, each with its countermeasure:
 
 - **False positive factories.** Review prompts that reward finding something.
-  Countermeasure: precision over recall, the 80% confidence floor, and "an
-  empty report is valid" in every review role.
+  Countermeasure: evidence grounding (every finding cites a file and line),
+  no style policing, "an empty report is valid" in every review role, and
+  severity rather than silence for uncertainty: a finding the reviewer is not
+  confident in is reported as a NOTE, which never blocks or triggers a fix.
 - **Self-review blindness.** The context that wrote the code reviewing it.
   Countermeasure: isolated review agents; the dispatch skills refuse to review
   inline even as a fallback.
@@ -481,7 +489,7 @@ how each concept binds to the harness.
 | Review pipeline | One codereview fork chains /security and /codefix internally | The /codereview skill orchestrates sibling agent dispatches; the codereview agent gains initial/verify modes so the marker is only written after the security scan reports |
 | Codefix input | CODEREVIEW.md only (security findings pre-merged) | CODEREVIEW.md and SECURITY.md (sibling dispatch order means both may hold findings at fix time) |
 | Plan handoff | Plan files in `~/.claude/plans/<slug>.md`; a hook reminds `/spec plan` after plan mode exits | `/spec plan` adopts the approved plan from the conversation; confirmed session-store fallback; no slugs |
-| Reasoning depth | `effort: max` frontmatter per skill | No per-role effort control; `/model` choice plus explicit pressure-test steps carry the load |
+| Reasoning depth | `effort` frontmatter on the skills whose difficulty is fixed; the rest inherit the session | The session's `/model` choice for every role; per-agent model and effort fields are a validation item, not yet adopted |
 | Gate delivery | PreToolUse hook, exit 2 blocks, stderr coaches the model | preToolUse hook, decision JSON on stdout, deny reason coaches the model; timeouts fail open and 8 consecutive denials end the turn (documented residual risks) |
 | Marker cache | `~/.cache/claude-codereview/` | `~/.cache/copilot-codereview/` (disjoint on purpose; independent gates per harness) |
 | REVIEW_META | date, commit, reviewed_up_to, base, tier, counts | Same, plus `diff_hash` (verify short-circuit) and `tests_pass`/`tests_fail` (regression baseline across sibling dispatches) |

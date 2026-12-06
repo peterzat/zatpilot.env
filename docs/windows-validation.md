@@ -315,8 +315,9 @@ hook.
   every changed agent as user content and moved the stale instructions copy
   to `.bak`, and that turning Developer Mode on and re-running left the
   agents as copies for good. The installer now recognizes a copy of any
-  committed version as its own, and `tests/test-install.sh` exercises both
-  re-runs on every Windows machine.
+  committed version as its own. `tests/test-install.sh` exercises the
+  copy-mode re-run on every Windows machine, and the switch to links
+  wherever the account may create symlinks.
 
 Observed, not yet acted on:
 

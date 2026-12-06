@@ -88,7 +88,7 @@ run_installer() {
     export GIT_NAME="Test User"
     export GIT_EMAIL="test@test.invalid"
     export ZATPILOT_SKIP_WINDOWS_PATH=1
-    unset COPILOT_HOME
+    unset COPILOT_HOME ZATPILOT_FORCE_COPY
     bash "${INSTALLER}"
   ) >/dev/null 2>&1
 }
@@ -263,7 +263,7 @@ echo "user skill" > "${SANDBOX2}/.copilot/skills/spec/SKILL.md"
   export GIT_NAME="Test User"
   export GIT_EMAIL="test@test.invalid"
   export ZATPILOT_SKIP_WINDOWS_PATH=1
-  unset COPILOT_HOME
+  unset COPILOT_HOME ZATPILOT_FORCE_COPY
   bash "${INSTALLER}"
 ) >/dev/null 2>&1
 ec=$?
@@ -316,7 +316,7 @@ install_into() {
     export GIT_NAME="Test User"
     export GIT_EMAIL="test@test.invalid"
     export ZATPILOT_SKIP_WINDOWS_PATH=1
-    unset COPILOT_HOME
+    unset COPILOT_HOME ZATPILOT_FORCE_COPY
     env "$@" bash "${INSTALLER}"
   ) 2>&1
 }

@@ -49,3 +49,16 @@ rejected. Read before drafting a new SPEC.md; swept at turn close.
 - **Revisit criteria:** Syntax confirmed against the live CLI during
   mac-validation, or documented in the skills reference.
 - **Origin:** spec 2026-08-04
+
+### push-gate-named-refs
+- **One-line description:** Make the pre-push hook judge what a push
+  names, not only the checked-out branch: follow a literal `git -C <dir>`
+  into that repo, and refuse a named branch or tag whose commits are in
+  neither HEAD nor any remote-tracking ref (hooks/pre-push-codereview.sh).
+- **Why deferred:** The parent harness's version of these checks, with
+  its shell-quoting parser, grew its hook from about 380 to 967 lines,
+  and a cooperating model working one project at a time rarely pushes a
+  branch, tag, or repo other than the one it reviewed.
+- **Revisit criteria:** Unreviewed code reaches a remote through a named
+  ref or `-C`, or the course moves to multi-branch or PR-based work.
+- **Origin:** spec 2026-12-06

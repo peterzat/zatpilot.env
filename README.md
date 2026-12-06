@@ -235,8 +235,8 @@ Mechanics:
   can point at commits no remote has, and pushing it sends them. The gate
   judges only the current branch's diff against its upstream, so a push that
   names another branch, or a tag on a commit the current branch does not
-  contain, is not checked (named-ref checks are deliberately out of scope;
-  see SPEC.md).
+  contain, is not checked (named-ref checks are deferred; see
+  `push-gate-named-refs` in BACKLOG.md).
 - A push runs as its own command. The hook sees the repo only as a command
   starts, so in `git add . && git commit -m init && git push` it would judge a
   tree whose files are not committed yet. Such a command is denied with an

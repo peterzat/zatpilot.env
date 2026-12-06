@@ -87,8 +87,8 @@ immediately, forbids offering the bypass, and states the bypass form
 **What the diff covers.** Every row judges the current branch's diff against
 its upstream, whatever refspec the push names. A tag push gets no skip, but a
 push that names another branch, or a tag on a commit the current branch does
-not contain, is not checked. Named-ref checks are deliberately out of scope
-(see SPEC.md).
+not contain, is not checked. Named-ref checks are deferred
+(`push-gate-named-refs` in BACKLOG.md).
 
 **Why a push must run alone.** The hook runs once, before the command, so it
 judges the repo as it stands when the command starts. In
@@ -97,8 +97,8 @@ so in a new repo the diff reads as nothing to review and the commit exists by
 the time the push runs. The same holds for a merge, an edit plus
 `git commit -a`, a cd into another repo, or a `git init`. Full-line comments
 are not statements, and statements after the push cannot change what it
-sends, so both are fine. The push-first check runs before the not-a-repo exit
-so it cannot carry an earlier statement past it. The cost:
+sends, so both are fine. The push-first check runs before the not-a-repo exit,
+so that exit cannot let an earlier statement through. The cost:
 the tokenizer strips quotes, so a command that only mentions a push after a
 separator in quoted text (`git commit -m "fix; git push later"`) is refused
 rather than reviewed. The reason says to move such text into a file.

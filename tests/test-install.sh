@@ -351,6 +351,12 @@ stand_in_older() {
   [[ -n "${prev}" ]] || return 1
   git -C "${REPO_DIR}" show "${prev}:${rel}" > "${dest}"
 }
+# A symlink here means copy mode was not honored; writing through it would
+# overwrite the tracked repo file, so skip the writes instead.
+if [[ -L "${C3}/agents/codereview.agent.md" || -L "${C3}/copilot-instructions.md" \
+   || -L "${C3}/agents/tester.agent.md" ]]; then
+  fail "copy mode left symlinks; stale-copy checks skipped to protect repo files"
+else
 stale_ok=1
 stand_in_older copilot/agents/codereview.agent.md "${C3}/agents/codereview.agent.md" || stale_ok=0
 stand_in_older copilot/global-copilot-instructions.md "${C3}/copilot-instructions.md" || stale_ok=0
@@ -383,6 +389,7 @@ if [[ "${out}" != *"replacing with symlink"* ]]; then
   pass "copy-mode re-run does not warn about its own helper copies"
 else
   fail "copy-mode re-run warns about its own helper copies"
+fi
 fi
 
 # The copy-mode warning says to turn Developer Mode on and re-run. That

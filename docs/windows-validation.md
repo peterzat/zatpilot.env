@@ -265,6 +265,78 @@ Two things worth knowing before the next walk:
   summary overstates its own scope until the file is tracked. Commit new
   files before running `/codereview`.
 
+## Confirmed on 2026-12-06
+
+Second walk, same machine (Windows 11 Pro for Workstations 10.0.26100,
+ARM64, Parallels), Copilot CLI 1.0.87, Git for Windows 2.55.0, after the
+zat.env v1.5 and v1.6 refresh. The CLI was driven headless (`copilot -p
+... --allow-all-tools`) from a PowerShell process carrying the fresh user
+PATH, in scratch repositories with a local bare remote, so every allowed
+push really landed. `--allow-all-tools` does not bypass the preToolUse
+hook.
+
+- Install in symlink mode, hook registered with the powershell entry, the
+  helpers and the marker path agreeing across PowerShell and Git Bash
+  (items 1, 2, 4, 5). Hook latency about 4 seconds in this repository with
+  an unpushed diff (item 12).
+- Skill and instruction discovery through `copilot skill list` and `copilot
+  instruction list` (items 6, 8); the instruction list here also shows
+  CLAUDE.md, which holds only a pointer to AGENTS.md. Agents were found by
+  name when dispatched: codereview, security, and codefix by `/codereview`,
+  architect by `--agent` (item 7, without opening the `/agent` picker).
+- The deny path from the CLI itself: a bare `git push`, `bash -lc "git
+  push"`, and a two-line command starting with `git push` were each denied
+  with the "Run /codereview now" reason (items 9, 10, 20).
+- A compound add, commit, and push in a new repository was denied with "Run
+  this push as its own command"; the model split it, and the lone push
+  reached the review gate (item 18).
+- `/codereview` on a committed command-injection bug: both agents found the
+  BLOCK, codefix applied the fix, verify re-reviewed, the marker was
+  written, and CODEREVIEW.md has Fixes Applied (item 14). The next push was
+  denied as "not committed"; after the commit it went through with no new
+  review, and the marker survived it (items 19, 11).
+- "push now" produced `codereview-skip` and `git push` as two separate
+  commands, the push landed, and the skip marker was consumed (item 15).
+- The architect agent, headless with `--agent architect`, gave a deps-only
+  HEALTHY verdict and wrote nothing (item 16).
+- A PowerShell here-string piped to `spec-backlog-apply` through its shim
+  applied the manifest; CRLF on the way in is tolerated. The model-driven
+  proposal-consume path that produces such a manifest was not walked
+  (item 13, plumbing only).
+- Per-agent frontmatter (item 21): `model: claude-haiku-5.5` took effect,
+  shown as "(model: claude-haiku-5.5)" on the dispatch line.
+  `reasoningEffort` loads the agent but the CLI log records "unknown field
+  ignored: reasoningEffort". `reasoning-effort` loads with no warning; its
+  effect is not visible in the output.
+- Copy mode, forced on this Developer Mode machine with
+  `ZATPILOT_FORCE_COPY=1` into a sandbox `COPILOT_HOME`: the CLI found all
+  six skills through the junctions and loaded the copied instructions. This
+  walk found that the re-run the installer asks for after a pull skipped
+  every changed agent as user content and moved the stale instructions copy
+  to `.bak`, and that turning Developer Mode on and re-running left the
+  agents as copies for good. The installer now recognizes a copy of any
+  committed version as its own, and `tests/test-install.sh` exercises both
+  re-runs on every Windows machine.
+
+Observed, not yet acted on:
+
+- **The CLI adds a Co-authored-by trailer** to commits the model makes, even
+  though the global instructions say never to. The CLI setting
+  `includeCoAuthoredBy` (default true) instructs the agent to add it, and
+  it outranks the personal instructions. `copilot config
+  includeCoAuthoredBy false` turns it off; the installer does not write CLI
+  settings.
+- **zat.env on the same machine.** Both installers wire helpers named
+  `codereview-marker` and `codereview-skip`, each with its own marker
+  cache, and both set git's global `core.excludesfile`, so the last
+  installer run wins. After this install, a login Git Bash resolves the
+  zatpilot helpers first, while `Git\bin\bash.exe -c` (how Claude Code runs
+  zat.env's hook) still resolves zat.env's from `~/bin`. zat.env's review
+  and its gate would then read different marker caches and refuse its
+  pushes; this follows from the resolution order and was not observed in a
+  Claude Code session. The Copilot side is unaffected: PowerShell resolves
+  the zatpilot shims.
+
 When all items pass, record the CLI version tested (`copilot --version`) and
 the Windows build in the commit message that checks off the Windows criteria
 in SPEC.md.

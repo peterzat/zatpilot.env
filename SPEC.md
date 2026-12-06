@@ -77,10 +77,10 @@ machinery the course does not need.
   accepted. No agent file adopts either field in this turn.
 - [x] `bash tests/run-all.sh` passes in full on Linux with shellcheck 0.8
   installed, which today fails on SC2221 and SC2222 in the hook.
-- [ ] The junction-and-copy fallback produces a working install on a Windows
+- [x] The junction-and-copy fallback produces a working install on a Windows
   account that may not create symbolic links, and says that re-running is
   required after a pull. (Carried from the 2026-09-21 spec.)
-- [ ] The gate denies a real `git push` from the CLI and the two-command
+- [x] The gate denies a real `git push` from the CLI and the two-command
   skip bypass works, confirmed in a session rather than by invoking the
   hook script by hand (docs/windows-validation.md items 9, 10, 11, 15).
   (Carried from the 2026-09-21 spec.)
@@ -145,4 +145,4 @@ carried criteria need a live Windows session, which follows this push.
 *Prior spec (2026-09-21): Windows 11 support, 11 of 13 criteria met; the two
 live-session criteria are carried into this spec unchanged.*
 
-<!-- SPEC_META: {"date":"2026-12-06","title":"Refresh from zat.env v1.5 and v1.6","criteria_total":16,"criteria_met":14} -->
+<!-- SPEC_META: {"date":"2026-12-06","title":"Refresh from zat.env v1.5 and v1.6","criteria_total":16,"criteria_met":16} -->

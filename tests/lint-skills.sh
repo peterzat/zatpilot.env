@@ -258,6 +258,7 @@ LINEAGE_SCOPE=()
 while IFS= read -r f; do LINEAGE_SCOPE+=("$f"); done < <(find copilot bin hooks -type f 2>/dev/null | sort)
 [[ -f AGENTS.md ]] && LINEAGE_SCOPE+=("AGENTS.md")
 [[ -f zatpilot.env-install.sh ]] && LINEAGE_SCOPE+=("zatpilot.env-install.sh")
+[[ -f zatpilot.env-uninstall.sh ]] && LINEAGE_SCOPE+=("zatpilot.env-uninstall.sh")
 
 for f in "${LINEAGE_SCOPE[@]}"; do
   base=$(basename "$f")
@@ -516,6 +517,47 @@ if [[ -f "${INSTALLER}" ]]; then
   has "${INSTALLER}" 'brew install jq' "installer: Darwin jq hint"
 fi
 
+# The uninstaller is the installer read backwards: every target the
+# installer creates has to have a removal, and the two share the strings
+# that identify what belongs to this repo. A rename on one side that does
+# not reach the other leaves wiring behind that nothing will ever remove.
+
+UNINSTALLER="zatpilot.env-uninstall.sh"
+if [[ -f "${UNINSTALLER}" ]]; then
+  has "${UNINSTALLER}" 'EUID' "uninstaller: refuses to run as root"
+  has "${UNINSTALLER}" 'COPILOT_HOME' "uninstaller: honors COPILOT_HOME"
+  has "${UNINSTALLER}" 'zatpilot-env.json' "uninstaller: removes the gate hook registration"
+  has "${UNINSTALLER}" 'copilot-instructions\.md' "uninstaller: removes the instructions link"
+  has "${UNINSTALLER}" 'copilot/skills' "uninstaller: removes the skill links"
+  has "${UNINSTALLER}" 'copilot/agents' "uninstaller: removes the agent links"
+  has "${UNINSTALLER}" 'copilot-codereview' "uninstaller: removes the marker cache"
+  has "${UNINSTALLER}" 'include\.path' "uninstaller: unwires the aliases include"
+  has "${UNINSTALLER}" 'core\.excludesfile' "uninstaller: unwires the global ignore file"
+  has "${UNINSTALLER}" '# zatpilot\.env' "uninstaller: finds the PATH line by the installer's marker"
+  has "${UNINSTALLER}" 'zshrc' "uninstaller: Darwin PATH comes from zshrc"
+  has "${UNINSTALLER}" 'never touches' "uninstaller: documents the no-CLI-state rule"
+  has "${UNINSTALLER}" 'dry-run' "uninstaller: offers a dry run"
+  # Removing only what this checkout installed is the whole safety story,
+  # and a recursive delete is how it would be lost.
+  has "${UNINSTALLER}" 'classify' "uninstaller: classifies each target before removing it"
+  has "${UNINSTALLER}" 'foreign' "uninstaller: leaves foreign content in place"
+  has "${UNINSTALLER}" '\.bak' "uninstaller: restores the installer's backup"
+  has "${UNINSTALLER}" 'is_repo_copy' "uninstaller: a copy of any committed version counts as this checkout's own"
+  has "${UNINSTALLER}" 'copilot config --rm includeCoAuthoredBy' "uninstaller: names the undo for the trailer setting it leaves"
+  hasnt "${UNINSTALLER}" 'rm -rf "\$\{p\}"' "uninstaller: never recursively deletes a link target"
+  # The uninstaller must not acquire the installer's jq dependency: a
+  # machine that has already removed jq still has to be able to unwire.
+  hasnt "${UNINSTALLER}" '^ *jq ' "uninstaller: reads the registration without jq"
+
+  # Windows removals mirror the Windows installs, one for one.
+  has "${UNINSTALLER}" '\.cmd' "uninstaller: removes the PowerShell shims"
+  has "${UNINSTALLER}" 'ZATPILOT_SKIP_WINDOWS_PATH' "uninstaller: sandboxed runs can skip the user PATH write"
+  has "${UNINSTALLER}" 'Directory\]::Delete' "uninstaller: deletes a junction without following it"
+  has "${UNINSTALLER}" 'bash_profile' "uninstaller: removes the installer's login-shell bridge"
+else
+  fail "zatpilot.env-uninstall.sh missing"
+fi
+
 # ============================================================
 echo ""
 echo "==> 11b. Windows port contracts"
@@ -589,6 +631,13 @@ if [[ -f zatpilot.env-install.ps1 ]]; then
   hasnt zatpilot.env-install.ps1 'New-Item -ItemType SymbolicLink' "ps1 launcher: carries no install logic"
 else
   fail "zatpilot.env-install.ps1 missing"
+fi
+
+if [[ -f zatpilot.env-uninstall.ps1 ]]; then
+  has zatpilot.env-uninstall.ps1 'zatpilot.env-uninstall.sh' "uninstall ps1 launcher: delegates to the one uninstaller"
+  hasnt zatpilot.env-uninstall.ps1 'Remove-Item' "uninstall ps1 launcher: carries no removal logic"
+else
+  fail "zatpilot.env-uninstall.ps1 missing"
 fi
 
 # ============================================================

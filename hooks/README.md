@@ -178,4 +178,8 @@ stdout and exit 0. The full behavior matrix lives in
 3. Document it in this file: event, decision contract, failure semantics.
 4. Add lint checks in `tests/lint-skills.sh` for any strings other files
    depend on, and a behavior suite if the hook makes decisions.
-5. Re-run the installer on each machine.
+5. Check that `zatpilot.env-uninstall.sh` still removes the whole
+   registration. It deletes the generated JSON as a file, so a hook added to
+   the existing `zatpilot-env.json` needs nothing; a hook given its own file
+   needs a removal, or it outlives the uninstall.
+6. Re-run the installer on each machine.

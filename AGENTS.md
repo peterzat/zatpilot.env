@@ -19,20 +19,21 @@ other.
 | `tests/` | Structural lint plus behavior suites; `run-all.sh` runs everything |
 | `zatpilot.env-install.sh` | Idempotent installer; the only place the wiring is defined |
 | `zatpilot.env-install.ps1` | Windows launcher: finds Git Bash and runs the installer, no install logic |
+| `zatpilot.env-uninstall.sh` | The installer read backwards; the only place removal is defined |
+| `zatpilot.env-uninstall.ps1` | Windows launcher for the uninstaller, no removal logic |
 | `.gitattributes` | Pins LF, so a Windows checkout does not CRLF every script |
 | `docs/mac-validation.md` | Live-CLI checks for macOS and Linux |
 | `docs/windows-validation.md` | Live-CLI checks for Windows, plus the failure modes unique to it |
 
 ## Working rules by file type
 
-- **Shell scripts** (`bin/`, `hooks/`, installer): `set -euo pipefail`,
-  idempotent where they mutate state, exec bits committed. Helpers in
-  `bin/` stay extensionless: PowerShell resolves a bare name through
-  PATHEXT, which never covers `.sh`, so a helper named `foo.sh` is handed
-  to the Windows file association instead of being run. The lint enforces
-  this. The hook's decision
-  contract is documented in `hooks/README.md`; change hook behavior and that
-  document together.
+- **Shell scripts** (`bin/`, `hooks/`, installer, uninstaller): `set -euo
+  pipefail`, idempotent where they mutate state, exec bits committed.
+  Helpers in `bin/` stay extensionless: PowerShell resolves a bare name
+  through PATHEXT, which never covers `.sh`, so a helper named `foo.sh` is
+  handed to the Windows file association instead of being run. The lint
+  enforces this. The hook's decision contract is documented in
+  `hooks/README.md`; change hook behavior and that document together.
 - **Skill files**: self-contained prompt; YAML frontmatter (`name`,
   `description`) then Markdown body. `name` must equal the directory name.
   Skills must be self-sufficient: they gather their own information and never
@@ -84,6 +85,16 @@ increment.
   Unix platforms. The installer's registration, `hooks/README.md`, and
   the install test's assertion on the `powershell` field are one
   contract. The failure mode is an absent gate with no error.
+- **Install/uninstall symmetry.** Every target `zatpilot.env-install.sh`
+  creates has a removal in `zatpilot.env-uninstall.sh`, and the two agree on
+  the strings that identify this repo's own work: the `# zatpilot.env` PATH
+  marker, the `zatpilot-env.json` registration name, the `.bak` suffix,
+  and the copy test (`is_repo_copy`, a copy of any committed version). Add
+  a target to the installer and you add its removal, its lint pin in section
+  11, and its assertion in `tests/test-uninstall.sh`; a setting the
+  installer cannot tell it changed (`includeCoAuthoredBy`) is reported with
+  its undo command instead. The failure mode is wiring that nothing will
+  ever remove.
 - **Coding Practices block.** The bullet list in
   `copilot/global-copilot-instructions.md` is mirrored verbatim in README.md.
   Edit both together.

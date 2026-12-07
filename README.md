@@ -17,6 +17,7 @@ different CLI harness. See [Differences from zat.env](#differences-from-zatenv).
 ## Contents
 
 - [Quick start](#quick-start)
+- [Uninstalling](#uninstalling)
 - [Typical workflow: the turn loop](#typical-workflow-the-turn-loop)
 - [Roles: skills and agents](#roles-skills-and-agents)
 - [The pre-push gate](#the-pre-push-gate)
@@ -108,6 +109,35 @@ copilot          # from the project root
 /model           # pick a strong reasoning model; the review loop needs one
 /spec            # start the first turn
 ```
+
+## Uninstalling
+
+```bash
+cd ~/src/zatpilot.env
+./zatpilot.env-uninstall.sh          # --dry-run first, to see the list
+```
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\zatpilot.env-uninstall.ps1
+```
+
+It reverses the table above: the hook registration first, so the gate stops
+mattering even if the run is interrupted, then the links, the shims, the
+PATH entries, the marker cache, and the two git globals. Everything else is
+left alone and listed at the end, because it is not this repo's to take
+back: your `user.name` and `user.email`, `init.defaultBranch`, Git's own
+`bin` directory on the Windows PATH, and the CLI's settings, including the
+`includeCoAuthoredBy` the installer turned off (the summary prints the
+command that restores it).
+
+A target is removed only when it is a link into this checkout or a copy of
+the repo file, current or from an earlier commit. A real directory, or a link pointing somewhere else, is
+reported and kept, whatever name it sits under. If the installer moved a
+pre-existing `copilot-instructions.md` aside, the uninstaller puts it back.
+
+Re-running it is harmless, and `--dry-run` prints every change without
+making one. The checkout itself stays; delete the directory when you are
+done with it.
 
 ## Typical workflow: the turn loop
 

@@ -317,7 +317,10 @@ hook.
   agents as copies for good. The installer now recognizes a copy of any
   committed version as its own. `tests/test-install.sh` exercises the
   copy-mode re-run on every Windows machine, and the switch to links
-  wherever the account may create symlinks.
+  wherever the account may create symlinks. Still open: an install on an
+  account that really cannot create symlinks, where the installer's own
+  probe picks copy mode. The SPEC criterion stays unchecked until that
+  runs.
 
 - **The CLI added a Co-authored-by trailer** to a commit the model made,
   though the global instructions say never to. The CLI setting

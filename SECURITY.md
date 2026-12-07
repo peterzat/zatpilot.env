@@ -1,18 +1,11 @@
 ## Security Review - 2026-12-07 (scope: paths)
 
-**Summary:** Path-scoped review of the seven files changed since the last
-scan (422b3e4). They are the new uninstaller, its PowerShell launcher and
-test suite, the installer's `copilot config includeCoAuthoredBy false` step
-and its stub-CLI tests, the matching lint pins, and AGENTS.md. The
-uninstaller removes only what it can tie to this checkout, never recurses
-into a link, and its suite stays inside throwaway directories. The one new
-NOTE, that the uninstaller's `include.path` rewrite moved the user's other
-includes below their own settings, is resolved: a post-fix pass over
-zatpilot.env-uninstall.sh and tests/test-uninstall.sh confirmed that only
-the matching entries are now unset, in place, and found nothing new. The
-four installer NOTEs stand at new line numbers, and the `core.excludesfile`
-one now covers the uninstall as well. The 11 NOTEs in other files are
-carried.
+**Summary:** Path-scoped review of copilot/agents/architect.agent.md, the
+read-only advisory architecture-review agent. The file is a prompt with no
+code, secrets, or outside input. One new NOTE: its `tools` list grants
+`shell` although the file describes the role as read-only, so the cap does
+not enforce that. The 15 earlier NOTEs are carried unchanged, for a total
+of 16 (0 BLOCK, 0 WARN).
 
 ### Threat model
 
@@ -241,7 +234,38 @@ a symlink: `purge-origin` copies the link target's contents into the
 repository's BACKLOG.md, and `append` writes through the link.
   Status: found 2026-12-06 at add87c0; last checked 2026-12-06 at add87c0; carried, not re-checked
 
+[NOTE] copilot/agents/architect.agent.md:9 -- The agent is described as a
+"read-only advisory role" (lines 6-7) that "produces no persistent file",
+but its `tools` list includes `shell`, which can write, delete, or run
+commands, so the tool cap does not enforce the read-only intent.
+Confidence: medium on the gap; low on impact, since the same `shell` grant
+appears in codereview.agent.md:12 and the agents run as the user in the
+user's own checkout.
+  Attack vector: The agent reads the whole repository, including content a
+  cloned or contributed repository controls (README, AGENTS.md, source
+  comments). Text there that the model follows as an instruction can make
+  it run a shell command, and nothing in the tool list stops a write or
+  network call. This needs a hostile or careless repository, and the
+  review cycle already runs that repository's tests, so the added exposure
+  is small.
+  Evidence: line 9 reads `tools: ["shell", "read", "grep", "glob"]`; lines
+  6-8 comment that the restriction is read-only and its syntax is still to
+  be validated in docs/mac-validation.md and docs/windows-validation.md.
+  Remediation: Drop `shell` if the agent only needs to read (`read`,
+  `grep`, `glob` cover file access), or keep it and state in the file that
+  it is allowed only for read-only git and listing commands. The validation
+  docs' result should decide which.
+  Status: found 2026-12-07 at d2883bc; last checked 2026-12-07 at d2883bc
+
 ### Coverage
+
+This pass: copilot/agents/architect.agent.md, read in full, against all
+eight dimensions. Authentication, dependencies, and infrastructure do not
+apply (a prompt file with no code or manifest). The file takes no outside
+input beyond the dispatch focus, tells the agent to write nothing, and
+tells it to skip no check. Git history checked for secrets: the file has
+no credential content; none found. The notes below on the seven files
+are from the prior pass and were not re-checked.
 
 All eight dimensions were applied to the seven files, each read in full,
 with the diffs of 4d5351a, 4f114e9, and f0bf070. Authentication does not
@@ -399,11 +423,10 @@ Carried forward from the prior review; all remain applicable.
   accidental PII. Test placeholders use `test@test.invalid` / `test@example`.
 
 ---
-*Prior review (2026-12-06, scope: paths, commit 422b3e4): review of
-tests/test-install.sh, whose 422b3e4 change clears `ZATPILOT_FORCE_COPY` in
-every installer run. A post-fix pass confirmed that /codefix's symlink guard
-keeps the copy-mode section from writing through a link into tracked
-repository files. No finding was new, and the entry left 0 BLOCK / 0 WARN /
-15 NOTE.*
+*Prior review (2026-12-07, scope: paths, commit bc44c64): review of the new
+uninstaller, its PowerShell launcher and test suite, the installer's
+`includeCoAuthoredBy` step and stub-CLI tests, the lint pins, and AGENTS.md.
+The one new NOTE (the `include.path` rewrite) was resolved after a post-fix
+pass, and the entry left 0 BLOCK / 0 WARN / 15 NOTE.*
 
-<!-- SECURITY_META: {"date":"2026-12-07","commit":"bc44c64c8c94f0256d1cd03563603134fe5d50a7","scope":"paths","scanned_files":["AGENTS.md","tests/lint-skills.sh","tests/test-install.sh","tests/test-uninstall.sh","zatpilot.env-install.sh","zatpilot.env-uninstall.ps1","zatpilot.env-uninstall.sh"],"block":0,"warn":0,"note":15} -->
+<!-- SECURITY_META: {"date":"2026-12-07","commit":"d2883bc934c53885802db78d8feb3c57e3212187","scope":"paths","scanned_files":["AGENTS.md","copilot/agents/architect.agent.md","tests/lint-skills.sh","tests/test-install.sh","tests/test-uninstall.sh","zatpilot.env-install.sh","zatpilot.env-uninstall.ps1","zatpilot.env-uninstall.sh"],"block":0,"warn":0,"note":16} -->

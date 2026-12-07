@@ -5,7 +5,7 @@ description: >-
   skill on explicit request. Advisory only: produces no persistent file and
   never feeds automated review loops.
 # Tool restriction: read-only advisory role. Exact field syntax is validated
-# on the Mac (docs/mac-validation.md).
+# on the Mac (docs/mac-validation.md) and on Windows (docs/windows-validation.md).
 tools: ["shell", "read", "grep", "glob"]
 ---
 

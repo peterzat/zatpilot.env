@@ -14,8 +14,52 @@ zatpilot.env is a standalone hard fork of
 [zat.env](https://github.com/peterzat/zat.env), the same system built for a
 different CLI harness. See [Differences from zat.env](#differences-from-zatenv).
 
+## December 2026 update
+
+A refresh of the whole system, ported from zat.env v1.5 and v1.6 and then
+walked live on Windows 11 (Copilot CLI 1.0.87 and again on 1.0.121; 938
+checks across 6 suites pass). What changed since the September release:
+
+**Prompts re-baselined for current models.** Following Anthropic's guidance
+for Claude Opus 5 and later, the codereview and security agents report every
+finding with a stated confidence and let severity filter, instead of omitting
+anything under 80%; an uncertain finding is a NOTE and never blocks a push. On
+10 diffs that had each passed review with a real bug, this caught 9 of 12 bugs
+against 7, at about 16% more tokens. The separate re-check passes are removed,
+capitalized MUST and ONLY and numeric line caps are stated plainly (lint
+refuses the capitalized forms), and the tester no longer ends a run to ask a
+question it cannot get answered. The security agent is bounded: it reads code
+and runs no test suites. See [Philosophy](#philosophy).
+
+**A stricter pre-push gate.** The gate now judges what a push sends:
+- A push must be the first and only push in its command, so
+  `add && commit && push` is denied with a reason to run the push alone.
+- Fixes applied by codefix must be committed before the push; a matching
+  marker no longer lets unfixed commits go out.
+- Tag pushes are gated like any push, and `gh repo create --push` is denied.
+- Shell keywords (`if`, `do`, `while`) and drive-letter paths are transparent
+  to push detection, and Windows CRLF no longer hides a push on an earlier
+  line.
+
+**A narrower light-review tier.** Only plain markdown and `.gitignore` skip
+tests and the security scan. Agent-instruction markdown (AGENTS.md, SKILL.md,
+`*.agent.md`) is code, and `codereview-marker surface` is now the single list
+of what the security scan covers.
+
+**Installer and Windows.**
+- Copy mode (an account without symlink rights) now refreshes stale copies on
+  re-run and recognizes a copy of any committed version as its own.
+- The installer sets the CLI's `includeCoAuthoredBy` to false, because the
+  default outranked the global rule against Co-Authored-By trailers.
+- New `zatpilot.env-uninstall.sh` and `.ps1` remove exactly what the
+  installer wired and nothing else.
+- Walking the system live on Windows: [docs/windows-validation.md](docs/windows-validation.md).
+  One practical note: Copilot CLI autopilot with manual approval denies every
+  shell command, so use interactive mode or allow-all when validating.
+
 ## Contents
 
+- [December 2026 update](#december-2026-update)
 - [Quick start](#quick-start)
 - [Uninstalling](#uninstalling)
 - [Typical workflow: the turn loop](#typical-workflow-the-turn-loop)

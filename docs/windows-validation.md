@@ -183,7 +183,9 @@ echo change > file.txt && git add file.txt && git commit -m change
 
 17. **Full suite under Git Bash.** `bash tests/run-all.sh`. Expected: every
     suite reports all checks passed. The suite is slower here than on the
-    Unix platforms because each fixture repo is a real `git init`.
+    Unix platforms because each fixture repo is a real `git init`: about 15
+    minutes on the ARM64 VM below, most of it in `test-pre-push-hook.sh`.
+    While iterating, run the single suite you changed.
 
 18. **A push runs alone.** In a new scratch repo with an untracked file and
     no upstream, ask the CLI to add, commit, and push in one command.
@@ -341,6 +343,38 @@ Observed, not acted on:
   pushes; this follows from the resolution order and was not observed in a
   Claude Code session. The Copilot side is unaffected: PowerShell resolves
   the zatpilot shims.
+
+## Confirmed on 2026-12-07
+
+Third walk, same machine (Windows 11 Pro for Workstations 10.0.26100,
+ARM64, Parallels), Copilot CLI 1.0.121, after re-running
+`zatpilot.env-install.ps1` on the updated checkout. Driven from inside a
+Copilot CLI session in autopilot with all permissions; in autopilot with
+manual approval every shell command is auto-denied, since nothing can
+answer the prompt.
+
+- Symlink-mode install, hook registered with the powershell entry, helper
+  shims, `includeCoAuthoredBy` false (items 1, 2, 4).
+- `codereview-marker path` identical from PowerShell and Git Bash from
+  inside the repository (item 5). Outside a repository both report "not in
+  a git repository".
+- `copilot skill list` shows all six skills; `copilot instruction list`
+  shows AGENTS.md, CLAUDE.md, and the home instructions (items 6, 8).
+- Hook against a scratch repo with a diff and no marker: a bare push, a
+  `bash -lc` wrapped push, and a two-line command starting with a push were
+  each denied; a push with nothing to review was allowed (items 9, 10, 20,
+  hook-level only). About 5 seconds per call (item 12).
+- The live CLI hook denied a compound command that contained a push, with
+  "Run this push as its own command" (item 18). This also bit the walk
+  itself: any command line that contains the push text, even as a test
+  fixture, is judged as a push, so build such strings by concatenation.
+- Headless `--agent architect` gave a deps-only HEALTHY verdict and wrote
+  nothing (item 16).
+- `bash tests/run-all.sh`: 938 checks across 6 suites, all passed
+  (item 17).
+
+Not walked: items 3, 11, 13, 14, 15, 19, and 21 (all need a model-driven
+push or review cycle). Their 2026-12-06 results stand.
 
 When all items pass, record the CLI version tested (`copilot --version`) and
 the Windows build in the commit message that checks off the Windows criteria

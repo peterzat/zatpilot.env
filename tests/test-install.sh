@@ -78,6 +78,22 @@ SANDBOX=$(mktemp -d)
 cleanup() { rm -rf "${SANDBOX}"; }
 trap cleanup EXIT
 
+# A stub copilot stands in for the CLI in every installer run below. It
+# records COPILOT_HOME and its arguments, and fails when STUB_COPILOT_FAIL
+# is set, as a CLI without `copilot config` would. The real CLI would write
+# settings.json into the sandbox, and whether it is installed on the test
+# machine would decide which branch of the installer runs.
+STUB_BIN="${SANDBOX}/stub-bin"
+mkdir -p "${STUB_BIN}"
+cat > "${STUB_BIN}/copilot" <<'STUB'
+#!/usr/bin/env bash
+printf '%s|%s\n' "${COPILOT_HOME:-}" "$*" >> "${STUB_COPILOT_LOG}"
+[[ -z "${STUB_COPILOT_FAIL:-}" ]]
+STUB
+chmod +x "${STUB_BIN}/copilot"
+export PATH="${STUB_BIN}:${PATH}"
+export STUB_COPILOT_LOG="${SANDBOX}/copilot-calls.log"
+
 # Run the installer inside the sandbox. Identity comes from env so the
 # prompt loop never fires. GIT_CONFIG_GLOBAL pins git's global config
 # inside the sandbox regardless of the caller's environment.
@@ -218,12 +234,23 @@ if [[ "${inc_count}" -eq 1 ]]; then pass "aliases include.path added once"; else
 name=$(GIT_CONFIG_GLOBAL="${SANDBOX}/.gitconfig" git config --global user.name 2>/dev/null)
 if [[ "${name}" == "Test User" ]]; then pass "git identity set from env without prompting"; else fail "user.name: ${name}"; fi
 
-# The installer must not create or modify CLI-owned state files.
+# The installer must not create or modify CLI-owned state files itself;
+# its one setting goes through the CLI (the stub here, which writes none).
 cli_owned=0
 for f in settings.json config.json permissions-config.json; do
   [[ -e "${COPILOT_DIR}/${f}" ]] && cli_owned=$((cli_owned + 1))
 done
 if [[ "${cli_owned}" -eq 0 ]]; then pass "no CLI-owned state files touched"; else fail "installer created CLI-owned state files"; fi
+
+# The CLI's includeCoAuthoredBy setting outranks the instructions' no-trailer
+# rule, so the installer turns it off through `copilot config`, pinned to
+# the directory it wires.
+calls=$(cat "${STUB_COPILOT_LOG}" 2>/dev/null)
+if [[ "${calls}" == *"$(config_path "${COPILOT_DIR}")|config includeCoAuthoredBy false"* ]]; then
+  pass "includeCoAuthoredBy set to false through copilot config, in this COPILOT_HOME"
+else
+  fail "copilot config not called as expected: ${calls:-no calls}"
+fi
 
 # ============================================================
 echo ""
@@ -246,6 +273,24 @@ if is_link "${COPILOT_DIR}/copilot-instructions.md" "${REPO_DIR}/copilot/global-
   pass "instructions still an install link after re-run"
 else
   fail "instructions not an install link after re-run"
+fi
+
+# A CLI that cannot take the setting (missing, or older than `copilot
+# config`) must not fail the install; the user is told the command instead.
+out=$(
+  export HOME="${SANDBOX}"
+  export GIT_CONFIG_GLOBAL="${SANDBOX}/.gitconfig"
+  export GIT_NAME="Test User"
+  export GIT_EMAIL="test@test.invalid"
+  export ZATPILOT_SKIP_WINDOWS_PATH=1
+  export STUB_COPILOT_FAIL=1
+  unset COPILOT_HOME ZATPILOT_FORCE_COPY
+  bash "${INSTALLER}" 2>&1
+); ec=$?
+if [[ "${ec}" -eq 0 && "${out}" == *"Run it yourself: copilot config includeCoAuthoredBy false"* ]]; then
+  pass "a CLI that refuses the setting warns with the command and the install still succeeds"
+else
+  fail "refused setting: exit ${ec}, warning missing"
 fi
 
 # ============================================================

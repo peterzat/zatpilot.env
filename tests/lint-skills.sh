@@ -512,6 +512,7 @@ if [[ -f "${INSTALLER}" ]]; then
   has "${INSTALLER}" 'include.path' "installer: aliases via guarded include.path"
   has "${INSTALLER}" 'zshrc' "installer: Darwin PATH goes to zshrc"
   has "${INSTALLER}" 'never touches' "installer: documents the no-CLI-state rule"
+  has "${INSTALLER}" 'copilot config includeCoAuthoredBy false' "installer: turns off the CLI's co-author trailer through copilot config"
   has "${INSTALLER}" 'brew install jq' "installer: Darwin jq hint"
 fi
 

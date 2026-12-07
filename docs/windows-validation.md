@@ -319,14 +319,15 @@ hook.
   copy-mode re-run on every Windows machine, and the switch to links
   wherever the account may create symlinks.
 
-Observed, not yet acted on:
-
-- **The CLI adds a Co-authored-by trailer** to commits the model makes, even
+- **The CLI added a Co-authored-by trailer** to a commit the model made,
   though the global instructions say never to. The CLI setting
   `includeCoAuthoredBy` (default true) instructs the agent to add it, and
-  it outranks the personal instructions. `copilot config
-  includeCoAuthoredBy false` turns it off; the installer does not write CLI
-  settings.
+  it outranks the personal instructions. With `copilot config
+  includeCoAuthoredBy false` the next model commit carried none, so the
+  installer now sets it through that command.
+
+Observed, not acted on:
+
 - **zat.env on the same machine.** Both installers wire helpers named
   `codereview-marker` and `codereview-skip`, each with its own marker
   cache, and both set git's global `core.excludesfile`, so the last

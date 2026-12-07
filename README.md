@@ -87,9 +87,14 @@ The installer is idempotent. It prompts for git identity only when unset, and:
 | `~/.copilot/agents/<name>.agent.md` | symlinks to the five agent files |
 | `~/.copilot/bin/` | symlinks to the three helper scripts, added to PATH |
 | `~/.copilot/hooks/zatpilot-env.json` | generated registration for the pre-push gate |
+| CLI setting `includeCoAuthoredBy` | `false`, set with `copilot config` |
 | git globals | aliases include, global ignore file, `init.defaultBranch main` |
 
-It never modifies the CLI's own state or settings files. Open a new shell
+It never edits the CLI's own state or settings files. The one setting it
+needs goes through the CLI's `copilot config` command: left at its default,
+`includeCoAuthoredBy` tells the model to add a Co-authored-by trailer to
+every commit, and that outranks the global instructions' rule against
+one. Open a new shell
 (for PATH), start `copilot`, and check that `/skills list` shows the six
 skills and `/agent` lists the five agents. On a first install, walk
 [docs/mac-validation.md](docs/mac-validation.md), or

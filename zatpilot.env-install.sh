@@ -7,8 +7,9 @@ set -euo pipefail
 #
 # Targets ${COPILOT_HOME:-~/.copilot}. This script never touches the CLI's
 # own state or configuration files (settings.json, config.json,
-# permissions-config.json); it only adds instruction, skill, agent, bin,
-# and hook entries that the CLI discovers by path.
+# permissions-config.json) directly; it adds instruction, skill, agent,
+# bin, and hook entries that the CLI discovers by path, and sets the one
+# CLI setting it needs (includeCoAuthoredBy) through `copilot config`.
 #
 # Runs on macOS, Linux, and Windows. On Windows it must be run from Git
 # Bash (the whole toolchain is bash), and it does four extra things the
@@ -420,6 +421,22 @@ else
       ]
     }
   }' > "${HOOKS_JSON}"
+fi
+
+# --- commit trailer ---
+# The global instructions say never to add Co-Authored-By trailers, but the
+# CLI's includeCoAuthoredBy setting (default true) instructs the model to
+# add one, and it outranks the instructions. The setting goes through the
+# CLI's own `copilot config` command, never an edit of settings.json.
+# COPILOT_HOME pins it to the directory this script wires. A CLI that is
+# missing or predates `copilot config` gets a warning, not a failed install.
+echo "==> Turning off the CLI's Co-authored-by trailer"
+if command -v copilot >/dev/null 2>&1 \
+   && COPILOT_HOME="$(winpath "${COPILOT_DIR}")" copilot config includeCoAuthoredBy false >/dev/null 2>&1; then
+  echo "    includeCoAuthoredBy: false"
+else
+  echo "    WARNING: could not set it (copilot is not on PATH, or predates"
+  echo "    'copilot config'). Run it yourself: copilot config includeCoAuthoredBy false"
 fi
 
 echo "==> Done"

@@ -107,11 +107,24 @@ CACHE_DIR="${SANDBOX}/.cache/copilot-codereview"
 
 printf '# user rc content\nexport USER_VAR=1\n' > "${RC_FILE}"
 
+# An include above a later section: its position decides what it overrides,
+# so the uninstall must leave it where it is.
+: > "${SANDBOX}/early.gitconfig"
+printf '[include]\n\tpath = %s\n[zattest]\n\tbelow = 1\n' "${SANDBOX}/early.gitconfig" \
+  > "${SANDBOX}/.gitconfig"
+
 in_sandbox "${SANDBOX}" "${INSTALLER}"
 if [[ -f "${COPILOT_DIR}/hooks/zatpilot-env.json" ]]; then
   pass "precondition: install wired the sandbox"
 else
   fail "precondition: install did not wire the sandbox (later results are meaningless)"
+fi
+if [[ "${PLATFORM}" == "windows" ]]; then
+  if [[ -f "${SANDBOX}/.bash_profile" ]]; then
+    pass "precondition: install created the .bash_profile bridge"
+  else
+    fail "precondition: install did not create the .bash_profile bridge"
+  fi
 fi
 
 # A second include the uninstaller must leave behind.
@@ -220,6 +233,21 @@ if printf '%s\n' "${inc_all}" | grep -qF "other.gitconfig"; then
 else
   fail "unrelated include.path was dropped"
 fi
+inc_line=$(grep -n 'early\.gitconfig' "${SANDBOX}/.gitconfig" | head -1 | cut -d: -f1)
+sec_line=$(grep -n '^\[zattest\]' "${SANDBOX}/.gitconfig" | head -1 | cut -d: -f1)
+if [[ -n "${inc_line}" && -n "${sec_line}" && "${inc_line}" -lt "${sec_line}" ]]; then
+  pass "unrelated include keeps its position above a later section"
+else
+  fail "unrelated include moved or vanished (include line ${inc_line:-none}, section line ${sec_line:-none})"
+fi
+
+if [[ "${PLATFORM}" == "windows" ]]; then
+  if gone "${SANDBOX}/.bash_profile"; then
+    pass ".bash_profile bridge removed"
+  else
+    fail ".bash_profile bridge still present"
+  fi
+fi
 
 name=$(sandbox_git "${SANDBOX}" user.name)
 if [[ "${name}" == "Test User" ]]; then pass "git identity left alone"; else fail "git identity changed: ${name}"; fi
@@ -239,6 +267,19 @@ EMPTY=$(mktemp -d)
 in_sandbox "${EMPTY}" "${UNINSTALLER}" ; ec=$?
 if [[ "${ec}" -eq 0 ]]; then pass "run against a never-installed HOME exits 0"; else fail "never-installed run exited ${ec}"; fi
 if gone "${EMPTY}/.copilot"; then pass "never-installed HOME gains nothing"; else fail "uninstall created ${EMPTY}/.copilot"; fi
+
+# A bridge the user extended is theirs, even when the added line has no
+# final newline (Notepad's default) and the file still counts two newlines.
+if [[ "${PLATFORM}" == "windows" ]]; then
+  printf '%s\n%s\n%s' '# Created by zatpilot.env-install.sh: login shells read this, not .bashrc.' \
+    '[ -f ~/.bashrc ] && . ~/.bashrc' 'export EDITOR=vim' > "${EMPTY}/.bash_profile"
+  in_sandbox "${EMPTY}" "${UNINSTALLER}"
+  if [[ -f "${EMPTY}/.bash_profile" ]]; then
+    pass "edited .bash_profile bridge kept"
+  else
+    fail "edited .bash_profile bridge was removed"
+  fi
+fi
 rm -rf "${EMPTY}"
 
 # ============================================================
@@ -247,6 +288,10 @@ echo "==> --dry-run changes nothing"
 # ============================================================
 
 DRY_HOME=$(mktemp -d)
+# A pre-existing instructions file, so the install leaves a .bak that a real
+# run would restore.
+mkdir -p "${DRY_HOME}/.copilot"
+echo "user content" > "${DRY_HOME}/.copilot/copilot-instructions.md"
 in_sandbox "${DRY_HOME}" "${INSTALLER}"
 in_sandbox "${DRY_HOME}" "${UNINSTALLER}" --dry-run ; ec=$?
 if [[ "${ec}" -eq 0 ]]; then pass "dry run exits 0"; else fail "dry run exited ${ec}"; fi
@@ -278,6 +323,17 @@ if printf '%s' "${dry_output}" | grep -qF 'copilot config --rm includeCoAuthored
   pass "summary names the command that undoes the trailer setting"
 else
   fail "summary does not say how to undo includeCoAuthoredBy"
+fi
+if printf '%s' "${dry_output}" | grep -q '\[dry-run\] mv .*copilot-instructions\.md\.bak' \
+   && ! printf '%s' "${dry_output}" | grep -qF 'copilot-instructions.md.bak: the live file'; then
+  pass "dry run reports the .bak restore a real run performs"
+else
+  fail "dry run does not report the .bak restore, or lists the .bak as kept"
+fi
+if printf '%s' "${dry_output}" | grep -q '\[dry-run\] rmdir .*/skills'; then
+  pass "dry run reports the directories a real run prunes"
+else
+  fail "dry run does not report pruning the emptied directories"
 fi
 rm -rf "${DRY_HOME}"
 

@@ -138,6 +138,11 @@ did() {
   [[ "${DRY}" -eq 1 ]] || printf '    %s\n' "$1"
 }
 
+# Paths this run removes (or, under --dry-run, would remove), newline-framed,
+# so the .bak restore and directory pruning can report what a real run does.
+REMOVED=$'\n'
+removed_by_run() { [[ "${REMOVED}" == *$'\n'"$1"$'\n'* ]]; }
+
 # is_repo_copy <file> <src>: true when the file is a byte-identical copy of
 # the repo source or of any committed version of it. The installer uses the
 # same test: a pull leaves a copy-mode install behind the repo, and judged
@@ -229,6 +234,7 @@ unlink_target() {
       else
         run rm -f "${p}"
       fi
+      REMOVED+="${p}"$'\n'
       did "removed ${label}"
       ;;
     foreign)
@@ -243,9 +249,17 @@ unlink_target() {
 # prune_empty_dir <path>: drop a directory the installer created, but only
 # when nothing else moved in. Another tool's content keeps the directory.
 prune_empty_dir() {
-  local d="$1"
+  local d="$1" entry left=0
   [[ -d "${d}" && ! -L "${d}" ]] || return 0
-  if [[ -z "$(ls -A "${d}" 2>/dev/null)" ]]; then
+  # Under --dry-run nothing was removed, so a directory counts as empty when
+  # every entry in it is one this run would have removed.
+  for entry in "${d}"/.* "${d}"/*; do
+    case "${entry##*/}" in .|..) continue ;; esac
+    [[ -e "${entry}" || -L "${entry}" ]] || continue
+    [[ "${DRY}" -eq 1 ]] && removed_by_run "${entry}" && continue
+    left=1
+  done
+  if [[ "${left}" -eq 0 ]]; then
     run rmdir "${d}"
     did "removed empty ${d}"
   fi
@@ -271,6 +285,7 @@ if [[ -f "${HOOKS_JSON}" ]]; then
     echo "    not at this checkout. Removing it turns off that gate too."
   fi
   run rm -f "${HOOKS_JSON}"
+  REMOVED+="${HOOKS_JSON}"$'\n'
   did "removed the gate registration"
 else
   echo "    absent"
@@ -286,7 +301,8 @@ unlink_target "${INSTRUCTIONS_TARGET}" "${INSTRUCTIONS_SOURCE}" "copilot-instruc
 # The installer moves a pre-existing regular file aside rather than deleting
 # it. Put it back, but only into the space our link just vacated.
 if [[ -f "${INSTRUCTIONS_TARGET}.bak" ]]; then
-  if [[ ! -e "${INSTRUCTIONS_TARGET}" && ! -L "${INSTRUCTIONS_TARGET}" ]]; then
+  if { [[ ! -e "${INSTRUCTIONS_TARGET}" && ! -L "${INSTRUCTIONS_TARGET}" ]]; } \
+     || removed_by_run "${INSTRUCTIONS_TARGET}"; then
     run mv "${INSTRUCTIONS_TARGET}.bak" "${INSTRUCTIONS_TARGET}"
     did "restored copilot-instructions.md from the installer's .bak"
   else
@@ -323,6 +339,7 @@ for script in "${REPO_DIR}/bin"/*; do
   if [[ -f "${shim}" ]]; then
     if grep -qF "$(winpath "${script}")" "${shim}"; then
       run rm -f "${shim}"
+      REMOVED+="${shim}"$'\n'
       did "removed ${script_name}.cmd"
     else
       keep "${script_name}.cmd: names a different checkout" "${shim}"
@@ -371,7 +388,11 @@ BASH_PROFILE="${HOME}/.bash_profile"
 if [[ "${PLATFORM}" == "windows" && -f "${BASH_PROFILE}" ]] \
    && grep -q "Created by zatpilot.env-install.sh" "${BASH_PROFILE}"; then
   echo "==> Removing ${BASH_PROFILE}"
-  if [[ "$(wc -l < "${BASH_PROFILE}" | tr -d '[:space:]')" == "2" ]]; then
+  # The exact bytes zatpilot.env-install.sh writes; a line count would also
+  # match an edited second line or a third line saved without a newline.
+  if cmp -s "${BASH_PROFILE}" <(printf '%s\n' \
+       '# Created by zatpilot.env-install.sh: login shells read this, not .bashrc.' \
+       '[ -f ~/.bashrc ] && . ~/.bashrc'); then
     run rm -f "${BASH_PROFILE}"
     did "removed (it was the installer's .bashrc bridge)"
   else
@@ -436,31 +457,32 @@ else
   keep "core.excludesfile: points at ${CURRENT_EXCLUDES}" "core.excludesfile"
 fi
 
-# include.path is multi-valued. Rather than matching on a value pattern,
-# whose regex dialect and escaping would have to hold for Windows paths too,
-# read the list, drop ours, and write the rest back in order.
+# include.path is multi-valued and its position in the file decides what
+# overrides what, so only the matching entries are unset, each by its exact
+# stored value (regex-escaped, since --fixed-value needs git 2.30), and the
+# user's other includes keep their place.
 INCLUDES=()
 while IFS= read -r line; do
   [[ -n "${line}" ]] && INCLUDES+=("${line}")
 done < <(git config --global --get-all include.path 2>/dev/null || true)
 
-KEEP_INCLUDES=()
 KEEP_COUNT=0
 FOUND_INCLUDE=0
+UNSET_VALUES=$'\n'
 for value in ${INCLUDES[@]+"${INCLUDES[@]}"}; do
   if [[ "$(pathkey "${value}")" == "$(pathkey "${ALIASES_INCLUDE}")" ]]; then
     FOUND_INCLUDE=1
+    # --unset-all takes every copy of a value at once; a second pass would fail.
+    [[ "${UNSET_VALUES}" == *$'\n'"${value}"$'\n'* ]] && continue
+    UNSET_VALUES+="${value}"$'\n'
+    run git config --global --unset-all include.path \
+      "^$(printf '%s' "${value}" | sed 's/[][\\.*^$+?(){}|]/\\&/g')\$"
   else
-    KEEP_INCLUDES+=("${value}")
     KEEP_COUNT=$((KEEP_COUNT + 1))
   fi
 done
 
 if [[ "${FOUND_INCLUDE}" -eq 1 ]]; then
-  run git config --global --unset-all include.path
-  for value in ${KEEP_INCLUDES[@]+"${KEEP_INCLUDES[@]}"}; do
-    run git config --global --add include.path "${value}"
-  done
   did "removed the aliases include.path (${KEEP_COUNT} other include(s) kept)"
 else
   echo "    absent: aliases include.path"
